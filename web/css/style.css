@@ -1,14 +1,9 @@
 :root {
   --grass-main: #a9d86e;
-  --grass-deep: #97c95c;
-  --track-red: #d95b43;
   --card-cream: rgba(255, 252, 244, 0.94);
   --ink-brown: #4a3428;
   --ink-muted: #7d6455;
   --accent-green: #68c14f;
-  --accent-coral: #ff7a59;
-  --overlay-olive: rgba(42, 58, 36, 0.76);
-  --text-light: #fffdf7;
   --shadow-warm: 0 6px 18px rgba(74, 52, 40, 0.14);
 }
 
@@ -50,6 +45,7 @@ body {
   position: relative;
   height: 100%;
   aspect-ratio: 9 / 16;
+  container-type: inline-size;
   max-width: calc(100vw - 32px);
   border-radius: 18px;
   overflow: hidden;
@@ -74,85 +70,89 @@ body {
   display: block;
 }
 
-/* 顶部安全区：避开顶部约 10% 直播间状态栏 */
-.hud-top {
+/* 舞台内尺寸随 9:16 画面缩放，避免手机上的信息卡侵入跑道 */
+.hud-top,
+.team-strip {
   position: absolute;
-  top: 10%;
-  left: 5.5%;
-  right: 5.5%;
+  left: 5%;
+  right: 5%;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 1.5cqw;
+  line-height: 1.2;
   pointer-events: none;
+  white-space: nowrap;
+  font-size: clamp(3cqw, 10px, 3.6cqw);
+  font-weight: 700;
+}
+
+.hud-top {
+  top: 10%;
+  flex-direction: column;
+}
+
+.status-card,
+.gift-legend,
+.team-strip {
+  background: var(--card-cream);
+  border: 0.4cqw solid rgba(255, 255, 255, 0.85);
+  border-radius: 4cqw;
+  box-shadow: var(--shadow-warm);
 }
 
 .status-card {
-  background: var(--card-cream);
-  border-radius: 18px;
-  padding: 10px 14px;
-  box-shadow: var(--shadow-warm);
-  border: 2px solid rgba(255, 255, 255, 0.85);
+  padding: 1.5cqw 3cqw;
 }
 
-.status-row {
+.status-row,
+.progress-row,
+.gift-legend,
+.legend-item,
+.timer-pill {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
 }
 
-.activity-title {
-  font-size: clamp(15px, 2.2vh, 21px);
+.activity-title,
+#runnerCount,
+#timerText {
+  font-size: clamp(4cqw, 13px, 4.7cqw);
   font-weight: 800;
-  color: var(--ink-brown);
-  letter-spacing: 0.5px;
-}
-
-.runner-count {
-  font-size: clamp(12px, 1.5vh, 15px);
-  font-weight: 700;
-  color: var(--ink-muted);
-}
-
-.timer-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: clamp(12px, 1.6vh, 16px);
-  font-weight: 800;
-  color: var(--ink-brown);
   font-variant-numeric: tabular-nums;
 }
 
-.progress-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.round-label,
-.progress-pct {
-  font-size: clamp(11px, 1.35vh, 13px);
-  font-weight: 700;
+.runner-count,
+.timer-label,
+.queue-empty {
   color: var(--ink-muted);
-  white-space: nowrap;
 }
 
-.lap-pill {
-  font-size: clamp(10px, 1.25vh, 12px);
-  font-weight: 800;
-  color: #3f6f2b;
-  background: rgba(104, 193, 79, 0.16);
-  border: 1px solid rgba(104, 193, 79, 0.35);
+#runnerCount {
+  margin-right: 1cqw;
+  color: #397530;
+}
+
+.timer-pill,
+.legend-item {
+  gap: 1cqw;
+}
+
+.progress-row {
+  margin-top: 1cqw;
+  gap: 2cqw;
+}
+
+.lap-pill,
+.leader-tag {
   border-radius: 999px;
-  padding: 2px 8px;
-  white-space: nowrap;
+  padding: 0.5cqw 2cqw;
+  background: #e0f2cb;
+  color: #395f25;
 }
 
 .progress-track {
   flex: 1;
-  height: 8px;
+  height: 2cqw;
   background: rgba(74, 52, 40, 0.12);
   border-radius: 999px;
   overflow: hidden;
@@ -166,137 +166,87 @@ body {
 }
 
 .gift-legend {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  background: var(--card-cream);
+  padding: 1cqw 3cqw;
   border-radius: 999px;
-  padding: 6px 10px;
-  box-shadow: var(--shadow-warm);
-  border: 2px solid rgba(255, 255, 255, 0.85);
 }
 
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: clamp(11px, 1.4vh, 14px);
-  font-weight: 700;
-  color: var(--ink-brown);
+.legend-item:first-child {
+  color: #a03927;
 }
 
 .legend-icon {
-  font-size: clamp(13px, 1.7vh, 17px);
+  font-size: 1.25em;
   line-height: 1;
 }
 
-/* 右下角领队与排队浮窗（落在椭圆跑道下沿外侧与底部安全区之间） */
-.hud-bottom-right {
-  position: absolute;
-  right: 3.5%;
-  bottom: 13.5%;
-  width: 29%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  pointer-events: none;
+.team-strip {
+  bottom: 14%;
+  align-items: center;
+  height: 18cqw;
+  padding: 1cqw 2cqw;
+  gap: 2cqw;
 }
 
 .leader-box {
-  background: var(--overlay-olive);
-  border-radius: 14px;
-  padding: 6px 8px 5px;
-  display: flex;
-  flex-direction: column;
+  width: 34%;
+  display: grid;
+  grid-template-columns: 10cqw minmax(0, 1fr);
+  gap: 1cqw;
   align-items: center;
-  gap: 3px;
-  color: var(--text-light);
-  border: 1.5px solid rgba(255, 253, 247, 0.22);
+  justify-items: start;
 }
 
 .leader-tag {
-  background: var(--accent-coral);
-  color: var(--text-light);
-  font-size: 10px;
-  font-weight: 800;
-  padding: 1px 8px;
-  border-radius: 999px;
+  background: #ffe6ca;
+  color: #9d4022;
 }
 
 .leader-avatar {
-  width: 30px;
-  height: 30px;
+  grid-row: 1 / 3;
+  width: 10cqw;
+  height: 10cqw;
   border-radius: 50%;
-  background: rgba(255, 252, 244, 0.92);
-  border: 2px solid var(--accent-coral);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
+  border: 0.6cqw solid #ffd166;
+  background: #fff3d1;
+  display: grid;
+  place-items: center;
+  font-size: 6cqw;
 }
 
-.leader-name {
-  font-size: 11px;
-  font-weight: 700;
+.leader-name,
+.queue-name {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .queue-box {
-  background: var(--overlay-olive);
-  border-radius: 14px;
-  padding: 6px 8px;
-  color: var(--text-light);
-  border: 1.5px solid rgba(255, 253, 247, 0.2);
-}
-
-.queue-header {
-  font-size: 11px;
-  font-weight: 800;
-  margin-bottom: 5px;
-  color: #e9f7d5;
+  flex: 1;
+  min-width: 0;
+  padding-left: 2cqw;
+  border-left: 0.3cqw solid #e5d9c9;
 }
 
 .queue-list {
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-height: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5cqw;
+  margin-top: 1cqw;
 }
 
 .queue-item {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--text-light);
+  gap: 0.5cqw;
 }
 
 .queue-rank {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: rgba(255, 253, 247, 0.2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.queue-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #a03927;
 }
 
 .queue-empty {
-  font-size: 10px;
-  color: rgba(255, 253, 247, 0.65);
+  grid-column: 1 / -1;
 }
 
 /* 独立模拟控制台（在 9:16 舞台之外） */
@@ -355,6 +305,7 @@ body {
 
 .sim-user-row input {
   flex: 1;
+  min-width: 0;
   border: 1.5px solid rgba(74, 52, 40, 0.2);
   border-radius: 10px;
   padding: 8px 10px;
@@ -439,8 +390,8 @@ body {
   grid-column: span 2;
 }
 
-/* 椭圆镜头：跑道占满下半屏，领队与排队信息已并入中央大屏 */
-.stage.camera-oval .hud-bottom-right {
+/* 椭圆镜头的领队与排队信息由内场大屏展示 */
+.stage.camera-oval .team-strip {
   display: none;
 }
 
@@ -495,13 +446,61 @@ body {
 @media (max-width: 860px) {
   .app-shell {
     flex-direction: column;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 10px;
     overflow-y: auto;
   }
   .stage-wrapper {
-    height: 75vh;
+    /* 给控制台留出操作空间，短屏通过整页滚动查看后续内容。 */
+    flex: none;
+    width: min(100%, max(280px, (100vh - 220px) * 9 / 16));
+    width: min(100%, max(280px, (100dvh - 220px) * 9 / 16));
+    height: auto;
+  }
+  .stage {
+    width: 100%;
+    max-width: none;
+    height: auto;
+  }
+  .app-shell.clean-mode {
+    justify-content: center;
+  }
+  .clean-mode .stage-wrapper {
+    width: min(100%, 56.25vh);
+    width: min(100%, 56.25dvh);
   }
   .sim-panel {
+    flex: none;
     width: 100%;
     max-width: 420px;
+    max-height: none;
+    overflow: visible;
+    padding: 12px;
+    gap: 10px;
+  }
+  .sim-header {
+    align-items: center;
+  }
+  .sim-sub {
+    display: none;
+  }
+  .sim-user-row input {
+    font-size: 16px;
+  }
+  .btn {
+    min-height: 40px;
+  }
+  .btn-gift {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    padding: 8px;
+  }
+  .gift-emoji {
+    grid-row: span 2;
+  }
+  .event-log {
+    max-height: none;
+    overflow: visible;
   }
 }

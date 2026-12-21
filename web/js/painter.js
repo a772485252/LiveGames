@@ -8,6 +8,8 @@
   const CREAM = '#FFFDF7';
   const FONT = '"PingFang SC", "Microsoft YaHei", sans-serif';
   const spriteCache = new Map();
+  const headCache = new WeakMap();
+  const nameplateCache = new WeakMap();
 
   function roundRect(ctx, x, y, w, h, r) {
     // 半径不能超过短边一半，否则 arcTo 会画出巨型弧线（胶囊用 999 表示全圆角）
@@ -36,11 +38,15 @@
   // ---------- 角色 ----------
 
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
-  function drawCharacter(ctx, x, y, runner, avatarCfg, elapsed, opts) {
-    const { scale = 1, facing = -1, highlighted = false, leader = false } = opts;
-    const cycle = elapsed * 11 + runner.phaseOffset;
-    const bounce = Math.abs(Math.sin(cycle)) * 9;
+  function drawCharacter(ctx, item, config, elapsed) {
+    const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
+    const avatarCfg = config.avatars[runner.avatarIndex];
+    // 用现有气泡的前半秒做反馈，连送时直接重播。
+    const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
+    const burst = runner.bubbleTimer > 0 ? Math.max(0, 1 - age / 0.5) : 0;
+    const cycle = elapsed * 11 + runner.phaseOffset * 0.08;
     const swing = Math.sin(cycle);
+    const bounce = swing * swing * 6;
 
     ctx.save();
     ctx.translate(x, y);
@@ -55,6 +61,29 @@
       ctx.ellipse(0, 32, 42 * pulse, 15 * pulse, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      if (leader) {
+        ctx.strokeStyle = '#FFE38A';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 32, 50 * pulse, 20 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    if (burst > 0 && runner.bubbleGift === 'firework') {
+      ctx.save();
+      ctx.rotate(heading);
+      ctx.globalAlpha = burst;
+      ctx.strokeStyle = '#FFF1AC';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = -1; i <= 1; i++) {
+        ctx.moveTo(-24, 12 * i);
+        ctx.lineTo(-36 - (i === 0 ? 50 : 30) * burst, 12 * i);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
@@ -63,18 +92,23 @@
     ctx.fill();
 
     ctx.save();
+    if (burst > 0) {
+      const pop = Math.sin(Math.PI * burst);
+      ctx.scale(1 + pop * 0.13, 1 + pop * 0.06);
+    }
     if (facing === 1) ctx.scale(-1, 1);
     if (avatarCfg.spriteUrl) {
       drawSprite(ctx, avatarCfg.spriteUrl, -48, -68 - bounce, 96, 96);
     } else {
-      drawVectorCharacter(ctx, avatarCfg, runner.gender, bounce, swing);
+      const head = getHead(avatarCfg, runner.gender, runner.bubbleTimer > 0);
+      drawVectorCharacter(ctx, avatarCfg, head, bounce, swing, Math.cos(cycle));
     }
     ctx.restore();
 
     ctx.restore();
   }
 
-  function drawVectorCharacter(ctx, cfg, gender, bounce, swing) {
+  function drawVectorCharacter(ctx, cfg, head, bounce, swing, lift) {
     ctx.save();
     ctx.translate(0, -bounce);
     ctx.strokeStyle = INK;
@@ -83,10 +117,10 @@
     ctx.lineCap = 'round';
     const limbColor = cfg.earOuter || cfg.bodyColor;
 
-    // 后脚
+    // 脚向后蹬地时贴近地面，向前收腿时抬起。
     ctx.fillStyle = limbColor;
     ctx.beginPath();
-    ctx.ellipse(8 - swing * 12, 24, 10, 8, -swing * 0.3, 0, Math.PI * 2);
+    ctx.ellipse(3 - swing * 17, 25 - 10 * Math.max(0, lift), 11, 8, -swing * 0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -104,16 +138,42 @@
     // 前脚
     ctx.fillStyle = limbColor;
     ctx.beginPath();
-    ctx.ellipse(-8 + swing * 12, 25, 10, 8, swing * 0.3, 0, Math.PI * 2);
+    ctx.ellipse(-3 + swing * 17, 25 - 10 * Math.max(0, -lift), 11, 8, swing * 0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     // 摆臂
-    ctx.fillStyle = cfg.bodyColor;
+    ctx.fillStyle = limbColor;
     ctx.beginPath();
-    ctx.ellipse(6 + swing * 10, 4, 9, 6.5, swing * 0.5, 0, Math.PI * 2);
+    ctx.ellipse(7 - swing * 14, 7, 10, 7, -swing * 0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    ctx.drawImage(head, -40, -80, 80, 88);
+    ctx.restore();
+  }
+
+  // 同一形象和装扮只缓存常态与互动笑脸。
+  function getHead(cfg, gender, happy) {
+    let heads = headCache.get(cfg);
+    if (!heads) {
+      heads = new Map();
+      headCache.set(cfg, heads);
+    }
+    const key = happy ? gender + ':smile' : gender;
+    if (heads.has(key)) return heads.get(key);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 176;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    ctx.translate(40, 80);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const limbColor = cfg.earOuter || cfg.bodyColor;
 
     // 耳朵
     if (cfg.shape === 'bunny') {
@@ -134,23 +194,42 @@
     ctx.fill();
     ctx.stroke();
 
-    // 腮红
-    ctx.fillStyle = cfg.cheekColor;
-    ctx.globalAlpha = 0.72;
+    const panda = cfg.id === 'panda';
+    if (cfg.shape === 'shiba' || cfg.id === 'bear') {
+      ctx.fillStyle = cfg.bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(-5, -13, cfg.shape === 'shiba' ? 19 : 12, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const side of [-1, 1]) {
+      const x = -5 + side * 10;
+      ctx.fillStyle = cfg.cheekColor;
+      ctx.beginPath();
+      ctx.ellipse(x + side * 4, -15, 6, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (panda) {
+        ctx.fillStyle = limbColor;
+        ctx.beginPath();
+        ctx.ellipse(x, -25, 7, 9, -side * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = ctx.strokeStyle = panda ? CREAM : INK;
+      ctx.beginPath();
+      if (happy) {
+        ctx.arc(x, -23, 4, Math.PI, 2 * Math.PI);
+        ctx.stroke();
+      } else {
+        ctx.arc(x, -25, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = INK;
+    ctx.fillStyle = cfg.shape === 'bunny' ? cfg.cheekColor : INK;
     ctx.beginPath();
-    ctx.ellipse(-18, -17, 6.5, 4, 0, 0, Math.PI * 2);
-    ctx.ellipse(8, -17, 6.5, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(-5, -19, 3.5, 2.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // 眼睛与嘴
-    ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.arc(-13, -24, 3.6, 0, Math.PI * 2);
-    ctx.arc(3, -24, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(-5, -18, 4.5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.arc(-5, -15, happy ? 6 : 4, 0.1 * Math.PI, 0.9 * Math.PI);
     ctx.stroke();
 
     if (gender === 'female') {
@@ -158,7 +237,8 @@
     } else {
       drawCap(ctx, 0, -47);
     }
-    ctx.restore();
+    heads.set(key, canvas);
+    return canvas;
   }
 
   function drawRoundEar(ctx, x, y, outer, inner) {
@@ -243,25 +323,95 @@
 
   // ---------- 名牌 / 气泡 / 横幅 ----------
 
-  // compact：人多时的精简名牌；领队与高亮角色始终用完整名牌
-  function drawNameplate(ctx, x, y, runner, opts) {
-    const { scale = 1, leader = false, highlighted = false, compact = false } = opts;
+  function overlaps(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  // 先按纵深画角色，再按领队、近期互动、普通观众的顺序分配文字空间。
+  function drawTeam(ctx, items, config, elapsed, base, { compact, panel }) {
+    const occupied = panel ? [panel] : [];
+    const width = config.stage.width;
+    for (const it of items) {
+      const { x, y, highlighted } = it;
+      const scale = highlighted ? base * 1.12 : base;
+      it.scale = scale;
+      drawCharacter(ctx, it, config, elapsed);
+      // 直道行距固定，只有弯道需要额外避让其他角色的脸。
+      if (panel) occupied.push({
+        left: x - 30 * scale, right: x + 30 * scale,
+        top: y - 57 * scale, bottom: y + 3 * scale,
+      });
+    }
+
+    function reserve(x, top, w, h) {
+      const left = Math.max(4, Math.min(width - w - 4, Math.round(x - w / 2)));
+      const box = { left, top, right: left + w, bottom: top + h };
+      if (occupied.some((other) => overlaps(box, other))) return null;
+      occupied.push(box);
+      return box;
+    }
+
+    items.sort((a, b) => b.leader - a.leader || b.r.highlightTimer - a.r.highlightTimer
+      || b.r.lastActiveAt - a.r.lastActiveAt);
+    let bubbles = 0;
+    for (const it of items) {
+      const { x, y, r, scale, minTop = 464 } = it;
+      if (x < 0 || x > width) continue;
+      const plate = getNameplate(r, it, compact);
+      const top = Math.round(y - 62 * scale) - plate.height;
+      if (top < minTop) continue;
+      const box = reserve(x, top, plate.width, plate.height);
+      if (!box) continue;
+      ctx.drawImage(plate, box.left, box.top);
+
+      if (bubbles >= 3 || !r.bubbleText || box.top - 38 < 464) continue;
+      ctx.save();
+      ctx.font = `700 18px ${FONT}`;
+      const text = r.bubbleGift ? config.gifts[r.bubbleGift].icon + ' ' + r.bubbleText : r.bubbleText;
+      const bubbleW = Math.ceil(ctx.measureText(text).width) + 26;
+      const bubble = reserve(x, box.top - 38, bubbleW, 34);
+      if (bubble) {
+        ctx.globalAlpha = Math.min(1, r.bubbleTimer / 0.3);
+        drawBubble(ctx, bubble.left + bubbleW / 2, bubble.top + 17, text, bubbleW);
+        bubbles++;
+      }
+      ctx.restore();
+    }
+  }
+
+  function getNameplate(runner, { leader, highlighted }, compact) {
     const full = leader || highlighted || !compact;
-    const maxChars = full ? 6 : 4;
-    const label = runner.nickname.length > maxChars
-      ? runner.nickname.slice(0, maxChars) + '…'
-      : runner.nickname;
+    // 每人只留当前样式，观众离场后随角色对象回收。
+    let plate = nameplateCache.get(runner);
+    if (!plate || plate.full !== full || plate.leader !== leader || plate.highlighted !== highlighted) {
+      const canvas = plate ? plate.canvas : document.createElement('canvas');
+      paintNameplate(canvas, runner, full, leader, highlighted);
+      plate = { canvas, full, leader, highlighted };
+      nameplateCache.set(runner, plate);
+    }
+    return plate.canvas;
+  }
 
-    ctx.save();
-    ctx.translate(x, y - 72 * scale);
+  function shortLabel(text, maxChars) {
+    const chars = Array.from(text);
+    return chars.length > maxChars ? chars.slice(0, maxChars).join('') + '…' : text;
+  }
 
-    const fontSize = full ? 18 : 13;
+  function paintNameplate(canvas, runner, full, leader, highlighted) {
+    const ctx = canvas.getContext('2d');
+    const label = shortLabel(runner.nickname, full ? 6 : 3);
+
+    const fontSize = full ? 21 : 17;
     const pillH = full ? 28 : 22;
     ctx.font = `700 ${fontSize}px ${FONT}`;
     const pillW = ctx.measureText(label).width + (full ? 36 : 16);
+    canvas.width = Math.ceil(Math.max(pillW, leader ? 74 : 0)) + 6;
+    canvas.height = leader ? 64 : 36;
+    ctx.translate(canvas.width / 2, canvas.height - 18);
+    ctx.font = `700 ${fontSize}px ${FONT}`;
 
     roundRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 999);
-    ctx.fillStyle = full ? 'rgba(74, 52, 40, 0.86)' : 'rgba(74, 52, 40, 0.72)';
+    ctx.fillStyle = leader || highlighted ? 'rgba(74, 52, 40, 0.9)' : 'rgba(64, 44, 32, 0.64)';
     ctx.fill();
     if (leader || highlighted) {
       ctx.strokeStyle = leader ? '#FF7A59' : '#FFD166';
@@ -291,27 +441,31 @@
     }
 
     if (leader) {
-      const tagW = 60;
-      const tagH = 24;
-      const tagY = -30;
-      roundRect(ctx, -tagW / 2, tagY - tagH / 2, tagW, tagH, 999);
-      ctx.fillStyle = '#FF7A59';
+      roundRect(ctx, -37, -42, 74, 24, 12);
+      ctx.fillStyle = INK;
       ctx.fill();
-      ctx.strokeStyle = CREAM;
+      ctx.strokeStyle = '#FFD166';
       ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-28, -35);
+      ctx.lineTo(-22, -30);
+      ctx.lineTo(-17, -38);
+      ctx.lineTo(-12, -30);
+      ctx.lineTo(-6, -35);
+      ctx.lineTo(-9, -24);
+      ctx.lineTo(-25, -24);
+      ctx.closePath();
+      ctx.fillStyle = '#FFD166';
+      ctx.fill();
       ctx.fillStyle = CREAM;
-      ctx.font = `800 14px ${FONT}`;
+      ctx.font = `800 16px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText('领队', 0, tagY + 0.5);
+      ctx.fillText('领队', 12, -29.5);
     }
-    ctx.restore();
   }
 
-  function drawBubble(ctx, x, y, text) {
-    ctx.save();
-    ctx.font = `700 18px ${FONT}`;
-    const w = ctx.measureText(text).width + 26;
+  function drawBubble(ctx, x, y, text, w) {
     const h = 32;
     roundRect(ctx, x - w / 2, y - h / 2, w, h, 14);
     ctx.fillStyle = 'rgba(255, 252, 244, 0.96)';
@@ -323,7 +477,6 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y + 1);
-    ctx.restore();
   }
 
   function drawLapBanner(ctx, snapshot, cx, cy) {
@@ -542,9 +695,8 @@
     CREAM,
     FONT,
     roundRect,
-    drawCharacter,
-    drawNameplate,
-    drawBubble,
+    drawTeam,
+    shortLabel,
     drawLapBanner,
     drawBadge,
     drawTuft,

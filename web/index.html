@@ -17,10 +17,10 @@
         <section class="hud-top">
           <div class="status-card">
             <div class="status-row">
-              <div class="activity-title">跑操</div>
+              <div class="activity-title">校园跑操</div>
               <div class="runner-count"><span id="runnerCount">0/60</span>人同跑</div>
               <div class="timer-pill" title="场上最早到点下场倒计时">
-                <span class="timer-icon">⏱</span>
+                <span class="timer-label">最近下场</span>
                 <span id="timerText">--:--</span>
               </div>
             </div>
@@ -36,8 +36,8 @@
           <div class="gift-legend" id="giftLegend"></div>
         </section>
 
-        <!-- 右下角：领队 + 下一场排队浮窗 -->
-        <aside class="hud-bottom-right">
+        <!-- 横向跑道下方的领队和排队名单 -->
+        <aside class="team-strip">
           <div class="leader-box">
             <span class="leader-tag">领队</span>
             <div id="leaderAvatar" class="leader-avatar">🐻</div>
@@ -45,7 +45,7 @@
           </div>
 
           <div class="queue-box">
-            <div class="queue-header">排队等候：<span id="queueCount">0</span>人</div>
+            <div class="queue-header">排队等候 · <span id="queueCount">0</span>人</div>
             <ul id="queueList" class="queue-list"></ul>
           </div>
         </aside>

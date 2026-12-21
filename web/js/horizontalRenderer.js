@@ -11,7 +11,7 @@
       this.config = config;
       this.cfg = config.horizontal;
       this.elapsed = 0;
-      this.view = new Map(); // runnerId -> { x, y } 仅用于平滑移动
+      this.view = new Map(); // 相对排头的位置，用于平滑入场和换位
       this.props = this._generateProps();
     }
 
@@ -40,18 +40,35 @@
       return items;
     }
 
-    render(snapshot, dtSec) {
-      this.elapsed += dtSec;
-      const { width, height } = this.config.stage;
-      const ctx = this.ctx;
-      // 地面滚动距离与圈数进度严格同步，切组时起跑线复位到排头下方
-      const worldDist = (snapshot.lapProgressFloat || 0) * this.cfg.lapLengthPx;
+    prepareBackground(canvas) {
+      // 两边各留 30px，花草不会在拼接处被裁断。
+      canvas.width = this.config.stage.width + 60;
+      canvas.height = this.config.stage.height;
+      const ctx = canvas.getContext('2d');
+      this._drawGrass(ctx);
+      this._drawTrackBase(ctx);
+    }
 
-      ctx.clearRect(0, 0, width, height);
-      this._drawGrass(ctx, worldDist);
+    render(snapshot, dtSec, background) {
+      this.elapsed += dtSec;
+      const { width } = this.config.stage;
+      const ctx = this.ctx;
+      const longest = Math.max(1, ...snapshot.lanes.map((lane) => lane.length));
+      const span = Math.min(width - 2 * this.cfg.sideMargin, (longest - 1) * 220);
+      const step = span / Math.max(1, longest - 1);
+      const lerp = Math.min(1, dtSec * 6.5);
+      // 人数变化时跑道和队伍共用同一个平滑移动的排头坐标。
+      const target = (width - span) / 2;
+      this.frontX = this.view.size ? this.frontX + (target - this.frontX) * lerp : target;
+      const worldDist = this.frontX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
+
+      const shift = (Math.round(worldDist) + width) % background.width;
+      ctx.drawImage(background, shift - background.width, 0);
+      if (shift < width) ctx.drawImage(background, shift, 0);
+      this._drawScenery(ctx, worldDist);
       this._drawTrack(ctx, worldDist);
-      this._drawRunners(ctx, snapshot, dtSec);
-      P.drawLapBanner(ctx, snapshot, width / 2, 540);
+      this._drawRunners(ctx, snapshot, longest, step, lerp);
+      P.drawLapBanner(ctx, snapshot, width / 2, 494);
     }
 
     _markerX(worldDist, offset) {
@@ -59,12 +76,11 @@
       let rel = (worldDist - offset) % lap;
       if (rel < 0) rel += lap;
       if (rel > lap - 360) rel -= lap;
-      return this.cfg.leftMargin + rel;
+      return rel;
     }
 
-    _drawGrass(ctx, worldDist) {
-      const { width, height } = this.config.stage;
-      const { trackTop, trackHeight } = this.cfg;
+    _drawGrass(ctx) {
+      const { width, height } = ctx.canvas;
       const grad = ctx.createLinearGradient(0, 0, 0, height);
       grad.addColorStop(0, '#B3DF78');
       grad.addColorStop(0.5, '#A5D56A');
@@ -73,14 +89,18 @@
       ctx.fillRect(0, 0, width, height);
 
       for (const p of this.props) {
-        const x = ((p.x + worldDist) % (width + 60)) - 30;
+        const x = p.x + 30;
         if (p.kind === 'tuft') {
           P.drawTuft(ctx, x, p.y, p.scale, p.tint);
         } else {
           P.drawFlower(ctx, x, p.y, p.scale);
         }
       }
+    }
 
+    _drawScenery(ctx, worldDist) {
+      const { width } = this.config.stage;
+      const { trackTop, trackHeight } = this.cfg;
       const inView = (x, pad) => x > -pad && x < width + pad;
       const standX = this._markerX(worldDist, 320);
       if (inView(standX, 240)) P.drawGrandstand(ctx, standX, trackTop - 22, 1);
@@ -95,10 +115,9 @@
       }
     }
 
-    _drawTrack(ctx, worldDist) {
-      const { width } = this.config.stage;
+    _drawTrackBase(ctx) {
+      const { width } = ctx.canvas;
       const { trackTop, trackHeight } = this.cfg;
-      const lanes = this.laneCount;
       const trackBottom = trackTop + trackHeight;
 
       ctx.fillStyle = 'rgba(74, 52, 40, 0.12)';
@@ -113,7 +132,12 @@
       ctx.fillStyle = 'rgba(255, 253, 247, 0.85)';
       ctx.fillRect(0, trackTop + 8, width, 6);
       ctx.fillRect(0, trackBottom - 14, width, 6);
+    }
 
+    _drawTrack(ctx, worldDist) {
+      const { width } = this.config.stage;
+      const { trackTop, trackHeight } = this.cfg;
+      const lanes = this.laneCount;
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 253, 247, 0.58)';
       ctx.lineWidth = 4;
@@ -128,19 +152,14 @@
       }
       ctx.restore();
 
-      const milestones = [
-        { offset: 600, label: '100m' },
-        { offset: 1200, label: '200m' },
-        { offset: 1800, label: '300m' },
-      ];
-      for (const m of milestones) {
-        const x = this._markerX(worldDist, m.offset);
+      for (let i = 1; i < 4; i++) {
+        const x = this._markerX(worldDist, this.cfg.lapLengthPx * i / 4);
         if (x > -100 && x < width + 100) {
           ctx.fillStyle = 'rgba(255, 253, 247, 0.35)';
           ctx.fillRect(x - 3, trackTop + 14, 6, trackHeight - 28);
           ctx.fillStyle = '#A97852';
           ctx.fillRect(x - 4, trackTop - 40, 8, 34);
-          P.drawBadge(ctx, x, trackTop - 52, m.label);
+          P.drawBadge(ctx, x, trackTop - 52, `${this.config.gameplay.lapMeters * i / 4}m`);
         }
       }
 
@@ -198,50 +217,37 @@
       ctx.restore();
     }
 
-    _baseScale(maxInLane) {
-      if (maxInLane <= 8) return 0.9;
-      if (maxInLane >= 15) return 0.64;
-      return 0.9 - ((maxInLane - 8) / 7) * 0.26;
-    }
-
-    _drawRunners(ctx, snapshot, dtSec) {
+    _drawRunners(ctx, snapshot, longest, step, lerp) {
       const { width } = this.config.stage;
-      const { trackTop, trackHeight, leftMargin, rightMargin } = this.cfg;
+      const { trackTop, trackHeight } = this.cfg;
       const lanes = snapshot.lanes;
       const laneCount = lanes.length;
-      if (laneCount === 0 || snapshot.runners.length === 0) {
+      if (!snapshot.runners.length) {
         this.view.clear();
         return;
       }
 
       const laneH = trackHeight / laneCount;
-      const maxInLane = Math.max(8, ...lanes.map((l) => l.length));
-      const step = (width - rightMargin - leftMargin) / Math.max(1, maxInLane - 1);
-      const lerp = Math.min(1, dtSec * 6.5);
-      const base = this._baseScale(maxInLane);
-      const compact = snapshot.runners.length > 32;
+      const base = Math.max(0.64, 1.12 - Math.max(0, longest - 4) * 0.045);
       const leaderId = snapshot.leader ? snapshot.leader.id : null;
 
       const seen = new Set();
       const items = [];
       for (let laneIdx = 0; laneIdx < laneCount; laneIdx++) {
         const lane = lanes[laneIdx];
-        const ty = trackTop + laneH * (laneIdx + 0.5) + 14;
+        const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
         for (let pos = 0; pos < lane.length; pos++) {
           const r = lane[pos];
-          const tx = leftMargin + pos * step;
-
-          let v = this.view.get(r.id);
-          if (!v) {
-            v = { x: width + 90 + Math.random() * 140, y: ty };
-            this.view.set(r.id, v);
-          }
-          v.x += (tx - v.x) * lerp;
-          v.y += (ty - v.y) * lerp;
+          const from = this.view.get(r.id) ?? (pos === 0 ? 0 : width + 90 - this.frontX);
+          const offset = from + (pos * step - from) * lerp;
+          this.view.set(r.id, offset);
           seen.add(r.id);
 
           const leader = r.id === leaderId;
-          items.push({ r, x: v.x, y: v.y, leader, highlighted: leader || r.highlightTimer > 0 });
+          items.push({
+            r, x: this.frontX + offset, y: ty, leader, highlighted: leader || r.highlightTimer > 0,
+            minTop: laneIdx === 0 ? trackTop - laneH / 2 : ty - laneH + 8,
+          });
         }
       }
 
@@ -249,30 +255,9 @@
         if (!seen.has(id)) this.view.delete(id);
       }
 
-      items.sort((a, b) => a.y - b.y);
-
-      // 本体 -> 普通名牌 -> 高亮名牌与气泡，分层防遮挡
-      for (const it of items) {
-        const avatar = this.config.avatars[it.r.avatarIndex] || this.config.avatars[0];
-        P.drawCharacter(ctx, it.x, it.y, it.r, avatar, this.elapsed, {
-          scale: it.highlighted ? base * 1.15 : base,
-          facing: -1,
-          highlighted: it.highlighted,
-          leader: it.leader,
-        });
-      }
-      for (const it of items) {
-        if (it.highlighted) continue;
-        P.drawNameplate(ctx, it.x, it.y, it.r, { scale: base, compact });
-      }
-      for (const it of items) {
-        if (!it.highlighted) continue;
-        const scale = base * 1.15;
-        P.drawNameplate(ctx, it.x, it.y, it.r, { scale, leader: it.leader, highlighted: true });
-        if (it.r.bubbleText && it.r.bubbleTimer > 0) {
-          P.drawBubble(ctx, it.x, it.y - (it.leader ? 136 : 108) * scale, it.r.bubbleText);
-        }
-      }
+      P.drawTeam(ctx, items, this.config, this.elapsed, base, {
+        compact: longest > 1 && step < 160,
+      });
     }
   }
 

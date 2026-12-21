@@ -7,6 +7,7 @@
     constructor(config, eventBus) {
       this.config = config;
       this.eventBus = eventBus;
+      this.lastTickMs = performance.now();
       // 跑道结构归状态机统一维护：每条跑道独立成队，切镜头不变
       this.lanes = this._createEmptyLanes();
       this.queue = [];
@@ -44,6 +45,8 @@
         level: Number(payload.user.level) || 1,
       };
 
+      // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
+      this.advanceClock();
       const logText = handler(user, count, giftMeta);
       this._recalcLeader();
 
@@ -95,7 +98,46 @@
       return bestIdx;
     }
 
+    advanceClock() {
+      const now = performance.now();
+      const elapsed = (now - this.lastTickMs) / 1000;
+      this.lastTickMs = now;
+      if (elapsed > 0) this.tick(elapsed);
+    }
+
     tick(dtSec) {
+      // 跨过下场时刻时，补位者只消耗上场后的时间。无排队时一次结算。
+      let remaining = dtSec;
+      while (remaining > 0) {
+        let step = remaining;
+        if (this.queue.length) {
+          for (const lane of this.lanes) {
+            for (const r of lane) step = Math.min(step, r.remainingSec);
+          }
+        }
+        if (step <= 0) break;
+        this._advanceRunners(step);
+        remaining -= step;
+      }
+
+      const lapDur = this.config.gameplay.lapDurationSec;
+      this.lapProgressFloat += dtSec / lapDur;
+      const newCompleted = Math.floor(this.lapProgressFloat);
+      if (newCompleted > this.completedLaps) {
+        this.completedLaps = newCompleted;
+        this.lapBannerTimer = Math.max(0, 2.4 - (this.lapProgressFloat % 1) * lapDur);
+        this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 累计跑完第 ${newCompleted} 圈！` : '';
+        this.eventBus.emit('state:changed', {
+          snapshot: this.getSnapshot(),
+          logText: `操场累计跑完第 ${newCompleted} 圈！`,
+        });
+      } else if (this.lapBannerTimer > 0) {
+        this.lapBannerTimer = Math.max(0, this.lapBannerTimer - dtSec);
+        if (this.lapBannerTimer === 0) this.lapBannerText = '';
+      }
+    }
+
+    _advanceRunners(dtSec) {
       // 更新角色倒计时、气泡与高亮，清理到点下场的角色
       const exited = [];
       for (const lane of this.lanes) {
@@ -118,11 +160,9 @@
 
       // 有空位时，从排队头部依次补位上场
       const promoted = [];
-      while (this._runnerCount() < this.config.gameplay.maxRunners && this.queue.length > 0) {
+      while (this.queue.length > 0 && this._runnerCount() < this.config.gameplay.maxRunners) {
         const next = this.queue.shift();
-        next.bubbleText = '排队补位上场!';
-        next.bubbleTimer = 2.6;
-        next.highlightTimer = 3.2;
+        this._feedback(next, '排队补位上场!');
         const laneIdx = this._pickShortestLane();
         this.lanes[laneIdx].push(next);
         promoted.push(next);
@@ -143,34 +183,17 @@
           logText,
         });
       }
-
-      if (this.lapBannerTimer > 0) {
-        this.lapBannerTimer = Math.max(0, this.lapBannerTimer - dtSec);
-        if (this.lapBannerTimer === 0) this.lapBannerText = '';
-      }
-
-      // 操场持续绕圈计时（仅视觉/氛围节奏，不重置跑道人员）
-      const lapDur = this.config.gameplay.lapDurationSec || 15;
-      this.lapProgressFloat += dtSec / lapDur;
-      const newCompleted = Math.floor(this.lapProgressFloat);
-      if (newCompleted > this.completedLaps) {
-        this.completedLaps = newCompleted;
-        this.lapBannerText = `🏁 累计跑完第 ${newCompleted} 圈！`;
-        this.lapBannerTimer = 2.4;
-        this.eventBus.emit('state:changed', {
-          snapshot: this.getSnapshot(),
-          logText: `操场累计跑完第 ${newCompleted} 圈！`,
-        });
-      }
     }
 
     // 调试用：快进指定秒数，方便验证单人到点下场与排队补位
     fastForward(sec) {
+      this.advanceClock();
       const delta = Math.max(1, Number(sec) || 30);
       this.tick(delta);
     }
 
     reset() {
+      this.lastTickMs = performance.now();
       this.lanes = this._createEmptyLanes();
       this.queue = [];
       this.leaderId = null;
@@ -221,7 +244,8 @@
         remainingSec: durationSec || this.config.gameplay.runnerDurationSec,
         lastActiveAt: Date.now(),
         phaseOffset: Math.random() * Math.PI * 2,
-        highlightTimer: 3.0,
+        highlightTimer: 0,
+        bubbleGift: null,
         bubbleText: '',
         bubbleTimer: 0,
       };
@@ -246,17 +270,19 @@
       return this.queue.findIndex((q) => q.id === userId);
     }
 
-    _ensureJoined(user, scoreDelta, bubbleText, durationSec) {
+    _feedback(r, text, gift = null) {
+      r.highlightTimer = 3.2;
+      r.bubbleTimer = this.config.gameplay.bubbleDurationSec;
+      r.bubbleText = text;
+      r.bubbleGift = gift;
+    }
+
+    _ensureJoined(user, scoreDelta, durationSec) {
       const existing = this._findRunnerPos(user.id);
       if (existing) {
         const r = existing.runner;
         r.score += scoreDelta;
         r.lastActiveAt = Date.now();
-        r.highlightTimer = 3.2;
-        if (bubbleText) {
-          r.bubbleText = bubbleText;
-          r.bubbleTimer = 2.4;
-        }
         return { participant: r, location: 'runner', laneIdx: existing.laneIdx };
       }
 
@@ -264,14 +290,10 @@
       if (qIdx >= 0) {
         this.queue[qIdx].score += scoreDelta;
         this.queue[qIdx].lastActiveAt = Date.now();
-        this.queue[qIdx].highlightTimer = 3.2;
         return { participant: this.queue[qIdx], location: 'queue' };
       }
 
       const fresh = this._createParticipant(user, scoreDelta, durationSec);
-      fresh.bubbleText = bubbleText || '加入跑操!';
-      fresh.bubbleTimer = 2.4;
-      fresh.highlightTimer = 3.2;
 
       if (this._runnerCount() < this.config.gameplay.maxRunners) {
         const laneIdx = this._pickShortestLane();
@@ -291,9 +313,7 @@
         already.score += score;
         already.remainingSec += addSec;
         already.lastActiveAt = Date.now();
-        already.highlightTimer = 3.2;
-        already.bubbleText = `+${addSec}秒!`;
-        already.bubbleTimer = 2.4;
+        this._feedback(already, `+${addSec}秒!`, 'heart');
         return `${user.nickname} 送出小心心×${count}，续时 +${addSec}秒（剩余 ${Math.ceil(already.remainingSec)}秒）`;
       }
       const qIdx = this._findInQueue(user.id);
@@ -302,10 +322,10 @@
         queued.score += score;
         queued.remainingSec += addSec;
         queued.lastActiveAt = Date.now();
-        queued.highlightTimer = 3.2;
         return `${user.nickname} 送出小心心×${count}（排队中），上场时长累计 ${Math.ceil(queued.remainingSec)}秒`;
       }
-      const { location, laneIdx } = this._ensureJoined(user, score, `上场${addSec}秒!`, addSec);
+      const { participant, location, laneIdx } = this._ensureJoined(user, score, addSec);
+      this._feedback(participant, `上场${addSec}秒!`, 'heart');
       return location === 'runner'
         ? `${user.nickname} 送出小心心，加入第 ${laneIdx + 1} 队（${addSec}秒）`
         : `${user.nickname} 送出小心心，已加入排队（上场 ${addSec}秒）`;
@@ -313,24 +333,20 @@
 
     _handleChangeGender(user, count) {
       const score = this.config.gifts.rose.score * count;
-      const { participant, location } = this._ensureJoined(user, score, '');
+      const { participant, location } = this._ensureJoined(user, score);
       participant.gender = participant.gender === 'female' ? 'male' : 'female';
       const genderText = participant.gender === 'female' ? '女生装扮🎀' : '男生装扮🧢';
-      participant.highlightTimer = 3.2;
-      participant.bubbleText = genderText;
-      participant.bubbleTimer = 2.6;
+      this._feedback(participant, genderText, 'rose');
       const where = location === 'queue' ? '（排队中）' : '';
       return `${user.nickname} 送出玫瑰，切换为${genderText}${where}`;
     }
 
     _handleChangeAvatar(user, count) {
       const score = this.config.gifts.lollipop.score * count;
-      const { participant, location } = this._ensureJoined(user, score, '');
+      const { participant, location } = this._ensureJoined(user, score);
       participant.avatarIndex = (participant.avatarIndex + 1) % this.config.avatars.length;
       const avatarName = this.config.avatars[participant.avatarIndex].name;
-      participant.highlightTimer = 3.2;
-      participant.bubbleText = `变身${avatarName}!`;
-      participant.bubbleTimer = 2.6;
+      this._feedback(participant, `变身${avatarName}!`, 'lollipop');
       const where = location === 'queue' ? '（排队中）' : '';
       return `${user.nickname} 送出棒棒糖，换形象为「${avatarName}」${where}`;
     }
@@ -345,29 +361,25 @@
         const lane = this.lanes[laneIdx];
         runner.score += score;
         runner.lastActiveAt = Date.now();
-        runner.highlightTimer = 3.2;
 
         if (pos === 0) {
-          runner.bubbleText = '已经是本队排头啦!';
-          runner.bubbleTimer = 2.4;
+          this._feedback(runner, '已经是本队排头啦!');
           return `${user.nickname} 送出礼花，稳坐第 ${laneIdx + 1} 队排头第 1 位`;
         }
 
         const prev = lane[pos - 1];
         lane[pos - 1] = runner;
         lane[pos] = prev;
-        runner.bubbleText = `超车${prev.nickname}!`;
-        runner.bubbleTimer = 2.6;
+        this._feedback(runner, `超车${prev.nickname}!`, 'firework');
         return `${user.nickname} 送出礼花，在第 ${laneIdx + 1} 队插了 ${prev.nickname} 的队（第 ${pos} 位）`;
       }
 
-      // 在「下一场排队」中：和排队前一人互换；已是第 1 名则顶替跑道末尾一人上场
+      // 在「排队等候」中：和排队前一人互换；已是第 1 名则顶替跑道末尾一人上场
       const qIdx = this._findInQueue(user.id);
       if (qIdx >= 0) {
         const queued = this.queue[qIdx];
         queued.score += score;
         queued.lastActiveAt = Date.now();
-        queued.highlightTimer = 3.2;
 
         if (qIdx > 0) {
           const prev = this.queue[qIdx - 1];
@@ -377,8 +389,7 @@
         }
 
         this.queue.shift();
-        queued.bubbleText = '插队杀上跑道!';
-        queued.bubbleTimer = 2.6;
+        this._feedback(queued, '插队上场!', 'firework');
 
         if (this._runnerCount() >= this.config.gameplay.maxRunners) {
           const laneIdx = this._pickLongestLane();
@@ -394,8 +405,7 @@
       }
 
       // 未在场的新观众直接送礼花：先加入最短跑道（或排队），若本队前面有人则立刻插前 1 人
-      const { participant, location, laneIdx } = this._ensureJoined(user, score, '插队报到!');
-      participant.highlightTimer = 3.2;
+      const { participant, location, laneIdx } = this._ensureJoined(user, score);
       if (location === 'runner') {
         const lane = this.lanes[laneIdx];
         if (lane.length >= 2) {
@@ -403,8 +413,10 @@
           const prev = lane[last - 1];
           lane[last - 1] = participant;
           lane[last] = prev;
+          this._feedback(participant, '插队报到!', 'firework');
           return `${user.nickname} 送出礼花加入第 ${laneIdx + 1} 队，并插了 ${prev.nickname} 的队`;
         }
+        this._feedback(participant, '加入跑操!');
         return `${user.nickname} 送出礼花，加入第 ${laneIdx + 1} 队！`;
       }
       if (location === 'queue' && this.queue.length >= 2) {

@@ -8,6 +8,8 @@
     const eventBus = new LiveApp.EventBus();
     const gameState = new LiveApp.GameState(config, eventBus);
     const ctx = document.getElementById('playgroundCanvas').getContext('2d');
+    // 两个镜头复用一张离屏底图，只在切换镜头时重绘。
+    const background = document.createElement('canvas');
     const renderers = {
       horizontal: new LiveApp.HorizontalRenderer(ctx, config),
       oval: new LiveApp.OvalRenderer(ctx, config),
@@ -19,6 +21,7 @@
     let camera = config.camera.default;
     const applyCamera = (next) => {
       camera = next;
+      renderers[camera].prepareBackground(background);
       stageEl.classList.toggle('camera-oval', camera === 'oval');
       eventBus.emit('camera:changed', camera);
     };
@@ -39,26 +42,29 @@
         level: 1 + (i % 9),
       });
     }
-    if (gameState.runners.length > 0) {
-      ui.setCurrentSimUser(gameState.runners[gameState.runners.length - 1].nickname);
+    const initial = gameState.getSnapshot();
+    if (initial.runners.length > 0) {
+      ui.setCurrentSimUser(initial.runners[initial.runners.length - 1].nickname);
     }
 
     let lastTs = performance.now();
     let hudAccum = 0;
 
-    function loop(now) {
-      const dtSec = Math.min(0.05, (now - lastTs) / 1000);
+    function loop() {
+      const now = performance.now();
+      const dtSec = (now - lastTs) / 1000;
       lastTs = now;
 
-      gameState.tick(dtSec);
+      gameState.advanceClock();
       const snapshot = gameState.getSnapshot();
-      renderers[camera].render(snapshot, dtSec);
+      renderers[camera].render(snapshot, Math.min(0.05, dtSec), background);
 
       // 倒计时与进度条每 250ms 刷新一次 DOM，避免每帧操作 DOM
       hudAccum += dtSec;
-      if (hudAccum >= 0.25) {
+      if (ui.hudDirty || hudAccum >= 0.25) {
         hudAccum = 0;
-        ui.syncHUD(snapshot);
+        if (ui.hudDirty) ui.syncHUD(snapshot);
+        else ui.syncTiming(snapshot);
       }
 
       requestAnimationFrame(loop);

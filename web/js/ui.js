@@ -9,6 +9,7 @@
       this.eventBus = eventBus;
       this.gameState = gameState;
       this.simSeq = 100;
+      this.hudDirty = true;
 
       this.els = {
         app: document.getElementById('app'),
@@ -40,8 +41,9 @@
       this._buildSimulatorButtons();
       this._bindEvents();
 
-      this.eventBus.on('state:changed', ({ snapshot, logText }) => {
-        this.syncHUD(snapshot);
+      this.eventBus.on('state:changed', ({ logText }) => {
+        // 同帧内批量送礼只刷新一次 HUD，日志仍逐条保留。
+        this.hudDirty = true;
         if (logText) this._appendLog(logText);
       });
 
@@ -57,7 +59,7 @@
       this.els.giftLegend.innerHTML = gifts
         .map(
           (g) =>
-            `<span class="legend-item"><span class="legend-icon">${g.icon}</span><span>${g.actionLabel}</span></span>`
+            `<span class="legend-item"><span class="legend-icon">${g.icon}</span><span>${g.actionLabel}${g.id === 'heart' ? this.config.gameplay.heartDurationSec + '秒' : ''}</span></span>`
         )
         .join('');
     }
@@ -202,19 +204,9 @@
     }
 
     syncHUD(snapshot) {
+      this.hudDirty = false;
       this.els.runnerCount.textContent = `${snapshot.runners.length}/${snapshot.maxRunners}`;
-      this.els.lapLabel.textContent = `第 ${snapshot.currentLap} 圈`;
-      this.els.progressFill.style.width = `${snapshot.progressPct}%`;
-      this.els.progressPct.textContent = `${snapshot.progressPct}%`;
-
-      if (snapshot.nextExitSec === null) {
-        this.els.timerText.textContent = '--:--';
-      } else {
-        const sec = Math.max(0, snapshot.nextExitSec);
-        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-        const ss = String(sec % 60).padStart(2, '0');
-        this.els.timerText.textContent = `${mm}:${ss}`;
-      }
+      this.syncTiming(snapshot);
 
       if (snapshot.leader) {
         const av = this.config.avatars[snapshot.leader.avatarIndex] || this.config.avatars[0];
@@ -239,6 +231,21 @@
             </li>`
           )
           .join('');
+      }
+    }
+
+    syncTiming(snapshot) {
+      this.els.lapLabel.textContent = `第 ${snapshot.currentLap} 圈`;
+      this.els.progressFill.style.width = `${snapshot.progressPct}%`;
+      this.els.progressPct.textContent = `${snapshot.progressPct}%`;
+
+      if (snapshot.nextExitSec === null) {
+        this.els.timerText.textContent = '--:--';
+      } else {
+        const sec = Math.max(0, snapshot.nextExitSec);
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        this.els.timerText.textContent = `${mm}:${ss}`;
       }
     }
 

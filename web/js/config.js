@@ -14,19 +14,18 @@
     },
     // 横向镜头：与椭圆共用同一套跑道与全员队列
     horizontal: {
-      trackTop: 760,
-      trackHeight: 560,
-      leftMargin: 85,
-      rightMargin: 85,
+      trackTop: 680,
+      trackHeight: 704,
+      sideMargin: 85,
       lapLengthPx: 2400,
     },
     // 椭圆镜头：全员逆时针绕圈
     oval: {
       cx: 540,
-      cy: 1060,
+      cy: 1070,
       outerRadius: 470,
-      trackWidth: 200,
-      straightLen: 220,
+      trackWidth: 248,
+      straightLen: 120,
     },
     gameplay: {
       lanes: 4,
@@ -36,6 +35,7 @@
       lapDurationSec: 15,
       lapMeters: 400,
       maxVisibleQueue: 5,
+      bubbleDurationSec: 2.4,
       initialDemoRunners: 16,
     },
     gifts: {
