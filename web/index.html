@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>跑操互动直播 · Phase 1 原型</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 9:16 直播主舞台（抖音直播伴侣捕获区） -->
+    <main class="stage-wrapper">
+      <div id="stage" class="stage">
+        <canvas id="playgroundCanvas" width="1080" height="1920"></canvas>
+
+        <!-- 顶部安全区内的 HUD 叠加层 -->
+        <section class="hud-top">
+          <div class="status-card">
+            <div class="status-row">
+              <div class="activity-title">跑操</div>
+              <div class="runner-count"><span id="runnerCount">0/60</span>人同跑</div>
+              <div class="timer-pill" title="场上最早到点下场倒计时">
+                <span class="timer-icon">⏱</span>
+                <span id="timerText">--:--</span>
+              </div>
+            </div>
+            <div class="progress-row">
+              <span id="lapLabel" class="lap-pill">第 1 圈</span>
+              <div class="progress-track">
+                <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <span id="progressPct" class="progress-pct">0%</span>
+            </div>
+          </div>
+
+          <div class="gift-legend" id="giftLegend"></div>
+        </section>
+
+        <!-- 右下角：领队 + 下一场排队浮窗 -->
+        <aside class="hud-bottom-right">
+          <div class="leader-box">
+            <span class="leader-tag">领队</span>
+            <div id="leaderAvatar" class="leader-avatar">🐻</div>
+            <div id="leaderName" class="leader-name">虚位以待</div>
+          </div>
+
+          <div class="queue-box">
+            <div class="queue-header">排队等候：<span id="queueCount">0</span>人</div>
+            <ul id="queueList" class="queue-list"></ul>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- 独立于 9:16 舞台外部的本地模拟控制台 -->
+    <aside id="simPanel" class="sim-panel">
+      <div class="sim-header">
+        <div>
+          <h2>模拟送礼控制台</h2>
+          <p class="sim-sub">所有操作走统一事件协议，开播可隐藏</p>
+        </div>
+        <button id="btnHidePanel" class="btn btn-ghost" title="快捷键 H">隐藏面板</button>
+      </div>
+
+      <div class="sim-section">
+        <label class="sim-label" for="simUserInput">当前模拟观众昵称（留空则随机生成）</label>
+        <div class="sim-user-row">
+          <input id="simUserInput" type="text" placeholder="例如：小小红 / 微子" maxlength="12" />
+          <button id="btnPickNew" class="btn btn-soft" title="生成一个尚未上场的新观众昵称">随机新观众</button>
+        </div>
+      </div>
+
+      <div class="sim-section">
+        <div class="sim-label">发送礼物（触发对应规则）</div>
+        <div class="gift-btn-grid" id="simGiftButtons"></div>
+      </div>
+
+      <div class="sim-section">
+        <div class="sim-label">快捷调试</div>
+        <div class="quick-btn-grid">
+          <button id="btnAddBatch" class="btn btn-soft">+15 观众加入</button>
+          <button id="btnFillQueue" class="btn btn-soft">填满跑道并排队</button>
+          <button id="btnFastForward" class="btn btn-soft">快进 30 秒</button>
+          <button id="btnReset" class="btn btn-danger">重置全场</button>
+          <button id="btnCamera" class="btn btn-soft btn-wide" title="快捷键 V">切换镜头</button>
+        </div>
+      </div>
+
+      <div class="sim-section sim-log-wrap">
+        <div class="sim-label">事件日志（PROTOCOL.md）</div>
+        <ul id="eventLog" class="event-log"></ul>
+      </div>
+    </aside>
+
+    <!-- 纯净推流模式下恢复控制台的小按钮 -->
+    <button id="btnShowPanel" class="floating-restore hidden" title="显示模拟控制台 (快捷键 H)">
+      ⚙ 控制台
+    </button>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/eventBus.js"></script>
+  <script src="js/gameState.js"></script>
+  <script src="js/painter.js"></script>
+  <script src="js/horizontalRenderer.js"></script>
+  <script src="js/ovalRenderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

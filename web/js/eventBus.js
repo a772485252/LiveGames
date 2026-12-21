@@ -1,0 +1,35 @@
+(function (global) {
+  'use strict';
+
+  const LiveApp = (global.LiveApp = global.LiveApp || {});
+
+  // 轻量发布订阅事件总线：解耦输入适配器、状态机与渲染/UI 层
+  class EventBus {
+    constructor() {
+      this.listeners = new Map();
+    }
+
+    on(event, handler) {
+      if (!this.listeners.has(event)) {
+        this.listeners.set(event, new Set());
+      }
+      this.listeners.get(event).add(handler);
+      return () => this.off(event, handler);
+    }
+
+    off(event, handler) {
+      const set = this.listeners.get(event);
+      if (set) set.delete(handler);
+    }
+
+    emit(event, payload) {
+      const set = this.listeners.get(event);
+      if (!set) return;
+      for (const handler of set) {
+        handler(payload);
+      }
+    }
+  }
+
+  LiveApp.EventBus = EventBus;
+})(window);
