@@ -37,10 +37,28 @@
       runnerDurationSec: 120,
       heartDurationSec: 120,
       lapDurationSec: 15,
+      lapsPerRound: 5,
       lapMeters: 400,
       maxVisibleQueue: 5,
       bubbleDurationSec: 2.4,
       initialDemoRunners: 16,
+    },
+    // 音频配置：默认使用内置 Web Audio 治愈卡通音效；urls 填入已授权音频路径即可无缝替换
+    audio: {
+      enabledByDefault: true,
+      bgmEnabledByDefault: false,
+      masterVolume: 0.45,
+      throttleMs: 120,
+      urls: {
+        bgm: '',
+        whistle: '',
+        join: '',
+        find: '',
+        jump: '',
+        transform: '',
+        firework: '',
+        leader: '',
+      },
     },
     gifts: {
       heart: {

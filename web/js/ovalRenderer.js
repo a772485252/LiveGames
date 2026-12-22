@@ -334,20 +334,22 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // 1) 顶部免费弹幕互动轮播提示
+      // 1) 顶部免费弹幕互动轮播提示（第 5 圈冲刺时切换暖橙提醒）
       const tips = [
         '发「找我」点亮自己的小动物',
         '发「跳一下」随机小动物起跳',
         `送 💗 即可加入同跑 ${this.config.gameplay.heartDurationSec} 秒`,
       ];
-      const tipText = snapshot.lapBannerText || tips[Math.floor(this.elapsed / 4) % tips.length];
+      const isSprint = snapshot.isFinalLap && !snapshot.lapBannerText;
+      const tipText = snapshot.lapBannerText
+        || (isSprint ? `🔥 第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈 · 最后一圈冲刺` : tips[Math.floor(this.elapsed / 4) % tips.length]);
       P.roundRect(ctx, -w / 2 + 16, 16, w - 32, 48, 16);
-      ctx.fillStyle = '#EEF7E3';
+      ctx.fillStyle = isSprint ? '#FFE7D8' : '#EEF7E3';
       ctx.fill();
-      ctx.strokeStyle = '#C9E4A8';
+      ctx.strokeStyle = isSprint ? '#FF9A76' : '#C9E4A8';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#386224';
+      ctx.fillStyle = isSprint ? '#9E3818' : '#386224';
       ctx.font = `800 20px ${P.FONT}`;
       ctx.fillText(tipText, 0, 41, w - 52);
 

@@ -65,6 +65,14 @@
       // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
       this.advanceClock();
       const logText = handler(user, count, giftMeta);
+      const giftSfx = {
+        heart: 'join',
+        rose: 'transform',
+        lollipop: 'transform',
+        firework: 'firework',
+        sunglasses: 'leader',
+      };
+      this.eventBus.emit('sfx', { kind: giftSfx[payload.giftId] || 'join' });
 
       this.eventBus.emit('state:changed', {
         snapshot: this.getSnapshot(),
@@ -138,15 +146,29 @@
       }
 
       const lapDur = this.config.gameplay.lapDurationSec;
+      const lapsPerRound = this.config.gameplay.lapsPerRound || 5;
       this.lapProgressFloat += dtSec / lapDur;
       const newCompleted = Math.floor(this.lapProgressFloat);
       if (newCompleted > this.completedLaps) {
         this.completedLaps = newCompleted;
-        this.lapBannerTimer = Math.max(0, 2.4 - (this.lapProgressFloat % 1) * lapDur);
-        this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 累计跑完第 ${newCompleted} 圈！` : '';
+        this.lapBannerTimer = Math.max(0, 2.8 - (this.lapProgressFloat % 1) * lapDur);
+        const mod = newCompleted % lapsPerRound;
+        let logText = '';
+        if (mod === 0) {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🎉 完成本轮 ${lapsPerRound} 圈！下一轮继续冲！` : '';
+          logText = `全员完成本轮 ${lapsPerRound} 圈（累计 ${newCompleted} 圈）！`;
+          this.eventBus.emit('sfx', { kind: 'whistle', variant: 'round' });
+        } else if (mod === lapsPerRound - 1) {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🔥 第 ${lapsPerRound}/${lapsPerRound} 圈 · 最后一圈冲刺！` : '';
+          logText = `进入本轮最后一圈（第 ${lapsPerRound}/${lapsPerRound} 圈），全员冲刺！`;
+          this.eventBus.emit('sfx', { kind: 'whistle', variant: 'sprint' });
+        } else {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 本轮第 ${mod}/${lapsPerRound} 圈完成！` : '';
+          logText = `本轮第 ${mod}/${lapsPerRound} 圈完成（累计 ${newCompleted} 圈）`;
+        }
         this.eventBus.emit('state:changed', {
           snapshot: this.getSnapshot(),
-          logText: `操场累计跑完第 ${newCompleted} 圈！`,
+          logText,
         });
       } else if (this.lapBannerTimer > 0) {
         this.lapBannerTimer = Math.max(0, this.lapBannerTimer - dtSec);
@@ -267,6 +289,8 @@
         }
       }
       const lapFrac = this.lapProgressFloat % 1;
+      const lapsPerRound = this.config.gameplay.lapsPerRound || 5;
+      const lapInRound = (this.completedLaps % lapsPerRound) + 1;
       return {
         lanes: this.lanes,
         runners,
@@ -275,6 +299,9 @@
         nextExitSec: nextExitSec === null ? null : Math.max(0, Math.ceil(nextExitSec)),
         progressPct: Math.round(lapFrac * 100),
         currentLap: this.completedLaps + 1,
+        lapInRound,
+        lapsPerRound,
+        isFinalLap: lapInRound === lapsPerRound,
         lapProgressFloat: this.lapProgressFloat,
         lapBannerText: this.lapBannerText,
         lapBannerTimer: this.lapBannerTimer,
@@ -378,6 +405,7 @@
           this._feedback(runner, '我在这里!');
           runner.highlightTimer = 4.5;
           runner.jumpTimer = 0.75;
+          this.eventBus.emit('sfx', { kind: 'find' });
           return `${user.nickname} 发「找我」点亮了自己的小动物`;
         }
         const qIdx = this._findInQueue(user.id);
@@ -396,6 +424,7 @@
         target.lastActiveAt = Date.now();
         target.jumpTimer = 0.75;
         this._feedback(target, content.includes('加油') ? '一起冲呀!' : '跳起来咯!');
+        this.eventBus.emit('sfx', { kind: 'jump' });
         return self
           ? `${user.nickname} 发「${content}」开心跳了起来`
           : `${user.nickname} 发「${content}」，${target.nickname} 响应跳了起来`;

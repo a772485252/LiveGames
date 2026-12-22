@@ -29,6 +29,8 @@
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
         simGiftButtons: document.getElementById('simGiftButtons'),
+        btnToggleSfx: document.getElementById('btnToggleSfx'),
+        btnToggleBgm: document.getElementById('btnToggleBgm'),
         btnCmdFindMe: document.getElementById('btnCmdFindMe'),
         btnCmdJump: document.getElementById('btnCmdJump'),
         btnAddBatch: document.getElementById('btnAddBatch'),
@@ -94,6 +96,23 @@
       this.els.btnPickNew.addEventListener('click', () => {
         const fresh = this._createRandomUser();
         this.setCurrentSimUser(fresh.nickname);
+      });
+
+      this.els.btnToggleSfx.addEventListener('click', () => {
+        const sound = LiveApp.sound;
+        if (!sound) return;
+        const on = sound.setEnabled(!sound.enabled);
+        this.els.btnToggleSfx.textContent = on ? '🔊 音效：开' : '🔇 音效：关';
+        if (!on) this.els.btnToggleBgm.textContent = '🥁 跑操节拍：关';
+        if (on) sound.play('join');
+      });
+
+      this.els.btnToggleBgm.addEventListener('click', () => {
+        const sound = LiveApp.sound;
+        if (!sound) return;
+        const on = sound.setBgmEnabled(!sound.bgmEnabled);
+        this.els.btnToggleBgm.textContent = on ? '🥁 跑操节拍：开' : '🥁 跑操节拍：关';
+        if (on) this.els.btnToggleSfx.textContent = '🔊 音效：开';
       });
 
       this.els.btnCmdFindMe.addEventListener('click', () => {
@@ -255,7 +274,10 @@
     }
 
     syncTiming(snapshot) {
-      this.els.lapLabel.textContent = `第 ${snapshot.currentLap} 圈`;
+      this.els.lapLabel.textContent = snapshot.isFinalLap
+        ? `🔥 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 冲刺`
+        : `第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈`;
+      this.els.lapLabel.classList.toggle('sprint', Boolean(snapshot.isFinalLap));
       this.els.progressFill.style.width = `${snapshot.progressPct}%`;
       this.els.progressPct.textContent = `${snapshot.progressPct}%`;
 

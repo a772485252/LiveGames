@@ -152,6 +152,11 @@ body {
   color: #395f25;
 }
 
+.lap-pill.sprint {
+  background: #ffe3d3;
+  color: #a33818;
+}
+
 .progress-track {
   flex: 1;
   height: 2cqw;

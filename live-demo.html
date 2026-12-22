@@ -159,6 +159,11 @@ body {
   color: #395f25;
 }
 
+.lap-pill.sprint {
+  background: #ffe3d3;
+  color: #a33818;
+}
+
 .progress-track {
   flex: 1;
   height: 2cqw;
@@ -593,8 +598,10 @@ body {
       </div>
 
       <div class="sim-section">
-        <div class="sim-label">免费弹幕互动（口令测试）</div>
+        <div class="sim-label">声音与免费弹幕互动</div>
         <div class="quick-btn-grid">
+          <button id="btnToggleSfx" class="btn btn-soft">🔊 音效：开</button>
+          <button id="btnToggleBgm" class="btn btn-soft">🥁 跑操节拍：关</button>
           <button id="btnCmdFindMe" class="btn btn-soft">发「找我」点亮自己</button>
           <button id="btnCmdJump" class="btn btn-soft">发「跳一下」起跳</button>
         </div>
@@ -663,10 +670,28 @@ body {
       runnerDurationSec: 120,
       heartDurationSec: 120,
       lapDurationSec: 15,
+      lapsPerRound: 5,
       lapMeters: 400,
       maxVisibleQueue: 5,
       bubbleDurationSec: 2.4,
       initialDemoRunners: 16,
+    },
+    // 音频配置：默认使用内置 Web Audio 治愈卡通音效；urls 填入已授权音频路径即可无缝替换
+    audio: {
+      enabledByDefault: true,
+      bgmEnabledByDefault: false,
+      masterVolume: 0.45,
+      throttleMs: 120,
+      urls: {
+        bgm: '',
+        whistle: '',
+        join: '',
+        find: '',
+        jump: '',
+        transform: '',
+        firework: '',
+        leader: '',
+      },
     },
     gifts: {
       heart: {
@@ -810,6 +835,292 @@ body {
 
   const LiveApp = (global.LiveApp = global.LiveApp || {});
 
+  // 原生 Web Audio 治愈卡通音效 + 柔和跑操节拍器（零版权风险，config.audio.urls 填入授权音频即可无缝替换）
+  class SoundEngine {
+    constructor(config, eventBus) {
+      this.cfg = config.audio;
+      this.eventBus = eventBus;
+      this.enabled = Boolean(this.cfg.enabledByDefault);
+      this.bgmEnabled = Boolean(this.cfg.bgmEnabledByDefault);
+      this.ctx = null;
+      this.lastPlayed = new Map();
+      this.bgmTimer = null;
+      this.beatStep = 0;
+      this.externalBgm = null;
+
+      this._bindUnlock();
+      this.eventBus.on('sfx', (payload) => {
+        if (!payload || !payload.kind) return;
+        this.play(payload.kind, payload.variant);
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this._pauseBgm();
+        } else if (this.enabled && this.bgmEnabled) {
+          this._startBgm();
+        }
+      });
+    }
+
+    _bindUnlock() {
+      const unlock = () => {
+        this._ensureContext();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (this.enabled && this.bgmEnabled && !this.bgmTimer) {
+          this._startBgm();
+        }
+      };
+      document.addEventListener('pointerdown', unlock, { passive: true });
+      document.addEventListener('keydown', unlock, { passive: true });
+    }
+
+    _ensureContext() {
+      if (this.ctx) return this.ctx;
+      const AudioCtx = global.AudioContext || global.webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+      return this.ctx;
+    }
+
+    setEnabled(next) {
+      this.enabled = Boolean(next);
+      if (!this.enabled) {
+        this._pauseBgm();
+      } else {
+        this._ensureContext();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (this.bgmEnabled) this._startBgm();
+      }
+      return this.enabled;
+    }
+
+    setBgmEnabled(next) {
+      this.bgmEnabled = Boolean(next);
+      if (this.bgmEnabled) {
+        this.enabled = true;
+        this._ensureContext();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        this._startBgm();
+      } else {
+        this._pauseBgm();
+      }
+      return this.bgmEnabled;
+    }
+
+    play(kind, variant) {
+      if (!this.enabled || document.hidden) return;
+      const nowMs = performance.now();
+      const throttle = this.cfg.throttleMs || 120;
+      const prev = this.lastPlayed.get(kind) || 0;
+      if (nowMs - prev < throttle) return;
+      this.lastPlayed.set(kind, nowMs);
+
+      const url = this.cfg.urls && this.cfg.urls[kind];
+      if (url) {
+        this._playExternal(url);
+        return;
+      }
+
+      const ctx = this._ensureContext();
+      if (!ctx || ctx.state !== 'running') return;
+      const t = ctx.currentTime + 0.005;
+      const vol = this.cfg.masterVolume;
+
+      switch (kind) {
+        case 'join':
+          this._tone(ctx, 'triangle', 523.25, t, 0.09, vol * 0.42);
+          this._tone(ctx, 'triangle', 659.25, t + 0.07, 0.14, vol * 0.48);
+          break;
+        case 'find':
+          this._tone(ctx, 'sine', 659.25, t, 0.08, vol * 0.4);
+          this._tone(ctx, 'sine', 880, t + 0.06, 0.16, vol * 0.46);
+          break;
+        case 'jump':
+          this._glide(ctx, 'sine', 360, 680, t, 0.14, vol * 0.44);
+          break;
+        case 'transform':
+          this._tone(ctx, 'triangle', 523.25, t, 0.07, vol * 0.36);
+          this._tone(ctx, 'triangle', 659.25, t + 0.06, 0.07, vol * 0.38);
+          this._tone(ctx, 'sine', 783.99, t + 0.12, 0.16, vol * 0.44);
+          break;
+        case 'firework':
+          this._glide(ctx, 'triangle', 420, 920, t, 0.12, vol * 0.34);
+          this._noiseBurst(ctx, t + 0.1, 0.14, vol * 0.32, 1800);
+          break;
+        case 'leader':
+          this._tone(ctx, 'triangle', 523.25, t, 0.08, vol * 0.44);
+          this._tone(ctx, 'triangle', 659.25, t + 0.08, 0.08, vol * 0.46);
+          this._tone(ctx, 'triangle', 783.99, t + 0.16, 0.09, vol * 0.48);
+          this._tone(ctx, 'triangle', 1046.5, t + 0.25, 0.26, vol * 0.56);
+          break;
+        case 'whistle':
+          if (variant === 'round') {
+            this._whistleBlast(ctx, t, 0.14, vol * 0.38);
+            this._whistleBlast(ctx, t + 0.19, 0.32, vol * 0.42);
+          } else {
+            this._whistleBlast(ctx, t, 0.13, vol * 0.35);
+            this._whistleBlast(ctx, t + 0.18, 0.13, vol * 0.35);
+          }
+          break;
+        default:
+          break;
+      }
+    }
+
+    _playExternal(url) {
+      const audio = new Audio(url);
+      audio.volume = this.cfg.masterVolume;
+      audio.play().catch(() => {});
+    }
+
+    _tone(ctx, type, freq, start, duration, gainPeak) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainPeak), start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    }
+
+    _glide(ctx, type, fromFreq, toFreq, start, duration, gainPeak) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(fromFreq, start);
+      osc.frequency.exponentialRampToValueAtTime(toFreq, start + duration);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainPeak), start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    }
+
+    // 柔和体育哨声：带轻微高频颤音（模拟哨球振动），控制在舒适频段避免刺耳
+    _whistleBlast(ctx, start, duration, gainPeak) {
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1950, start);
+      osc.frequency.linearRampToValueAtTime(2150, start + 0.03);
+
+      lfo.frequency.setValueAtTime(34, start);
+      lfoGain.gain.setValueAtTime(55, start);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainPeak), start + 0.02);
+      gain.gain.setValueAtTime(Math.max(0.001, gainPeak), start + Math.max(0.03, duration - 0.04));
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      lfo.start(start);
+      osc.stop(start + duration + 0.02);
+      lfo.stop(start + duration + 0.02);
+    }
+
+    _noiseBurst(ctx, start, duration, gainPeak, filterFreq) {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(filterFreq, start);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.001, gainPeak), start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(start);
+      src.stop(start + duration + 0.02);
+    }
+
+    _startBgm() {
+      if (this.bgmTimer || !this.enabled || !this.bgmEnabled) return;
+      const bgmUrl = this.cfg.urls && this.cfg.urls.bgm;
+      if (bgmUrl) {
+        if (!this.externalBgm) {
+          this.externalBgm = new Audio(bgmUrl);
+          this.externalBgm.loop = true;
+        }
+        this.externalBgm.volume = this.cfg.masterVolume * 0.55;
+        this.externalBgm.play().catch(() => {});
+        return;
+      }
+
+      // 约 125 BPM 轻快跑操 4/4 拍：柔和底鼓 + 轻木鱼节拍，久听不累
+      const stepMs = 480;
+      const tickBeat = () => {
+        if (!this.enabled || !this.bgmEnabled || document.hidden) return;
+        const ctx = this._ensureContext();
+        if (!ctx || ctx.state !== 'running') return;
+        const t = ctx.currentTime + 0.01;
+        const vol = this.cfg.masterVolume;
+        const beat = this.beatStep % 8;
+
+        if (beat % 2 === 0) {
+          // 柔和低频脚步/小军鼓
+          this._glide(ctx, 'sine', 150, 62, t, 0.09, vol * 0.34);
+        } else {
+          // 轻快木鱼反拍
+          this._tone(ctx, 'triangle', beat === 3 || beat === 7 ? 740 : 620, t, 0.045, vol * 0.16);
+        }
+        if (beat === 0) {
+          // 每 8 拍起音轻点一下，形成“一二三四、二二三四”律动
+          this._tone(ctx, 'sine', 523.25, t, 0.06, vol * 0.12);
+        }
+        this.beatStep++;
+      };
+
+      tickBeat();
+      this.bgmTimer = setInterval(tickBeat, stepMs);
+    }
+
+    _pauseBgm() {
+      if (this.bgmTimer) {
+        clearInterval(this.bgmTimer);
+        this.bgmTimer = null;
+      }
+      if (this.externalBgm) {
+        this.externalBgm.pause();
+      }
+    }
+  }
+
+  LiveApp.SoundEngine = SoundEngine;
+})(window);
+
+</script>
+  <script>
+(function (global) {
+  'use strict';
+
+  const LiveApp = (global.LiveApp = global.LiveApp || {});
+
   class GameState {
     constructor(config, eventBus) {
       this.config = config;
@@ -872,6 +1183,14 @@ body {
       // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
       this.advanceClock();
       const logText = handler(user, count, giftMeta);
+      const giftSfx = {
+        heart: 'join',
+        rose: 'transform',
+        lollipop: 'transform',
+        firework: 'firework',
+        sunglasses: 'leader',
+      };
+      this.eventBus.emit('sfx', { kind: giftSfx[payload.giftId] || 'join' });
 
       this.eventBus.emit('state:changed', {
         snapshot: this.getSnapshot(),
@@ -945,15 +1264,29 @@ body {
       }
 
       const lapDur = this.config.gameplay.lapDurationSec;
+      const lapsPerRound = this.config.gameplay.lapsPerRound || 5;
       this.lapProgressFloat += dtSec / lapDur;
       const newCompleted = Math.floor(this.lapProgressFloat);
       if (newCompleted > this.completedLaps) {
         this.completedLaps = newCompleted;
-        this.lapBannerTimer = Math.max(0, 2.4 - (this.lapProgressFloat % 1) * lapDur);
-        this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 累计跑完第 ${newCompleted} 圈！` : '';
+        this.lapBannerTimer = Math.max(0, 2.8 - (this.lapProgressFloat % 1) * lapDur);
+        const mod = newCompleted % lapsPerRound;
+        let logText = '';
+        if (mod === 0) {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🎉 完成本轮 ${lapsPerRound} 圈！下一轮继续冲！` : '';
+          logText = `全员完成本轮 ${lapsPerRound} 圈（累计 ${newCompleted} 圈）！`;
+          this.eventBus.emit('sfx', { kind: 'whistle', variant: 'round' });
+        } else if (mod === lapsPerRound - 1) {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🔥 第 ${lapsPerRound}/${lapsPerRound} 圈 · 最后一圈冲刺！` : '';
+          logText = `进入本轮最后一圈（第 ${lapsPerRound}/${lapsPerRound} 圈），全员冲刺！`;
+          this.eventBus.emit('sfx', { kind: 'whistle', variant: 'sprint' });
+        } else {
+          this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 本轮第 ${mod}/${lapsPerRound} 圈完成！` : '';
+          logText = `本轮第 ${mod}/${lapsPerRound} 圈完成（累计 ${newCompleted} 圈）`;
+        }
         this.eventBus.emit('state:changed', {
           snapshot: this.getSnapshot(),
-          logText: `操场累计跑完第 ${newCompleted} 圈！`,
+          logText,
         });
       } else if (this.lapBannerTimer > 0) {
         this.lapBannerTimer = Math.max(0, this.lapBannerTimer - dtSec);
@@ -1074,6 +1407,8 @@ body {
         }
       }
       const lapFrac = this.lapProgressFloat % 1;
+      const lapsPerRound = this.config.gameplay.lapsPerRound || 5;
+      const lapInRound = (this.completedLaps % lapsPerRound) + 1;
       return {
         lanes: this.lanes,
         runners,
@@ -1082,6 +1417,9 @@ body {
         nextExitSec: nextExitSec === null ? null : Math.max(0, Math.ceil(nextExitSec)),
         progressPct: Math.round(lapFrac * 100),
         currentLap: this.completedLaps + 1,
+        lapInRound,
+        lapsPerRound,
+        isFinalLap: lapInRound === lapsPerRound,
         lapProgressFloat: this.lapProgressFloat,
         lapBannerText: this.lapBannerText,
         lapBannerTimer: this.lapBannerTimer,
@@ -1185,6 +1523,7 @@ body {
           this._feedback(runner, '我在这里!');
           runner.highlightTimer = 4.5;
           runner.jumpTimer = 0.75;
+          this.eventBus.emit('sfx', { kind: 'find' });
           return `${user.nickname} 发「找我」点亮了自己的小动物`;
         }
         const qIdx = this._findInQueue(user.id);
@@ -1203,6 +1542,7 @@ body {
         target.lastActiveAt = Date.now();
         target.jumpTimer = 0.75;
         this._feedback(target, content.includes('加油') ? '一起冲呀!' : '跳起来咯!');
+        this.eventBus.emit('sfx', { kind: 'jump' });
         return self
           ? `${user.nickname} 发「${content}」开心跳了起来`
           : `${user.nickname} 发「${content}」，${target.nickname} 响应跳了起来`;
@@ -2840,20 +3180,22 @@ body {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // 1) 顶部免费弹幕互动轮播提示
+      // 1) 顶部免费弹幕互动轮播提示（第 5 圈冲刺时切换暖橙提醒）
       const tips = [
         '发「找我」点亮自己的小动物',
         '发「跳一下」随机小动物起跳',
         `送 💗 即可加入同跑 ${this.config.gameplay.heartDurationSec} 秒`,
       ];
-      const tipText = snapshot.lapBannerText || tips[Math.floor(this.elapsed / 4) % tips.length];
+      const isSprint = snapshot.isFinalLap && !snapshot.lapBannerText;
+      const tipText = snapshot.lapBannerText
+        || (isSprint ? `🔥 第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈 · 最后一圈冲刺` : tips[Math.floor(this.elapsed / 4) % tips.length]);
       P.roundRect(ctx, -w / 2 + 16, 16, w - 32, 48, 16);
-      ctx.fillStyle = '#EEF7E3';
+      ctx.fillStyle = isSprint ? '#FFE7D8' : '#EEF7E3';
       ctx.fill();
-      ctx.strokeStyle = '#C9E4A8';
+      ctx.strokeStyle = isSprint ? '#FF9A76' : '#C9E4A8';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#386224';
+      ctx.fillStyle = isSprint ? '#9E3818' : '#386224';
       ctx.font = `800 20px ${P.FONT}`;
       ctx.fillText(tipText, 0, 41, w - 52);
 
@@ -3013,6 +3355,8 @@ body {
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
         simGiftButtons: document.getElementById('simGiftButtons'),
+        btnToggleSfx: document.getElementById('btnToggleSfx'),
+        btnToggleBgm: document.getElementById('btnToggleBgm'),
         btnCmdFindMe: document.getElementById('btnCmdFindMe'),
         btnCmdJump: document.getElementById('btnCmdJump'),
         btnAddBatch: document.getElementById('btnAddBatch'),
@@ -3078,6 +3422,23 @@ body {
       this.els.btnPickNew.addEventListener('click', () => {
         const fresh = this._createRandomUser();
         this.setCurrentSimUser(fresh.nickname);
+      });
+
+      this.els.btnToggleSfx.addEventListener('click', () => {
+        const sound = LiveApp.sound;
+        if (!sound) return;
+        const on = sound.setEnabled(!sound.enabled);
+        this.els.btnToggleSfx.textContent = on ? '🔊 音效：开' : '🔇 音效：关';
+        if (!on) this.els.btnToggleBgm.textContent = '🥁 跑操节拍：关';
+        if (on) sound.play('join');
+      });
+
+      this.els.btnToggleBgm.addEventListener('click', () => {
+        const sound = LiveApp.sound;
+        if (!sound) return;
+        const on = sound.setBgmEnabled(!sound.bgmEnabled);
+        this.els.btnToggleBgm.textContent = on ? '🥁 跑操节拍：开' : '🥁 跑操节拍：关';
+        if (on) this.els.btnToggleSfx.textContent = '🔊 音效：开';
       });
 
       this.els.btnCmdFindMe.addEventListener('click', () => {
@@ -3239,7 +3600,10 @@ body {
     }
 
     syncTiming(snapshot) {
-      this.els.lapLabel.textContent = `第 ${snapshot.currentLap} 圈`;
+      this.els.lapLabel.textContent = snapshot.isFinalLap
+        ? `🔥 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 冲刺`
+        : `第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈`;
+      this.els.lapLabel.classList.toggle('sprint', Boolean(snapshot.isFinalLap));
       this.els.progressFill.style.width = `${snapshot.progressPct}%`;
       this.els.progressPct.textContent = `${snapshot.progressPct}%`;
 
@@ -3328,6 +3692,9 @@ body {
     if (initial.runners.length > 0) {
       ui.setCurrentSimUser(initial.runners[initial.runners.length - 1].nickname);
     }
+
+    // 在演示观众填充后再挂载音频引擎，避免打开页面瞬间触发一连串入场音效
+    LiveApp.sound = new LiveApp.SoundEngine(config, eventBus);
 
     let lastTs = performance.now();
     let hudAccum = 0;
