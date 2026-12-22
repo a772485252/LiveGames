@@ -7,85 +7,76 @@
     constructor(config, eventBus) {
       this.config = config;
       this.eventBus = eventBus;
-      this.lastTickMs = performance.now();
-      // 跑道结构归状态机统一维护：1 名独立领跑 + 4 条跑道，切镜头不变
-      this.leader = null;
-      this.lanes = this._createEmptyLanes();
-      this.queue = [];
-      this.lapProgressFloat = 0;
-      this.completedLaps = 0;
-      this.lapBannerText = '';
-      this.lapBannerTimer = 0;
+      this._clearState();
 
-      // 策略映射表：新增礼物只需在此注册处理器
+      // 礼物效果在此注册，分值与音效由 config.js 管理。
       this.giftHandlers = {
-        heart: (user, count) => this._handleJoinOrCheer(user, count),
-        rose: (user, count) => this._handleChangeGender(user, count),
-        lollipop: (user, count) => this._handleChangeAvatar(user, count),
-        firework: (user, count) => this._handleCutInLine(user, count),
-        sunglasses: (user, count) => this._handleTakeLead(user, count),
+        heart: gift => this._handleJoinOrCheer(gift),
+        rose: gift => this._handleChangeGender(gift),
+        lollipop: gift => this._handleChangeAvatar(gift),
+        firework: gift => this._handleCutInLine(gift),
+        sunglasses: gift => this._handleTakeLead(gift),
       };
 
+      this.eventBus.on('sim:fast-forward', () => this.fastForward(30));
+      this.eventBus.on('sim:reset', () => this.reset());
       this.eventBus.on('interaction', (payload) => this.handleInteraction(payload));
     }
 
     // 外部事件入口边界：做必要校验，内部方法遵守契约直接执行
     handleInteraction(payload) {
-      if (!payload || !payload.user || !payload.user.id) {
-        return;
-      }
+      const id = payload?.user?.id;
+      if (typeof id !== 'string' && !Number.isSafeInteger(id)) return;
+      if (!String(id).trim()) return;
+      const { nickname, level } = payload.user;
       const user = {
-        id: String(payload.user.id),
-        nickname: String(payload.user.nickname || '热心观众').slice(0, 12),
-        avatar: payload.user.avatar || '',
-        level: Number(payload.user.level) || 1,
+        id: String(id),
+        nickname: typeof nickname === 'string' && nickname ? nickname.slice(0, 12) : '热心观众',
+        level: Number.isSafeInteger(level) && level > 0 ? level : 1,
       };
 
       if (payload.type === 'comment') {
-        const content = String(payload.content || '').trim();
+        if (typeof payload.content !== 'string') return;
+        const content = payload.content.trim();
         if (!content) return;
         this.advanceClock();
         const logText = this._handleComment(user, content);
-        if (logText) {
-          this.eventBus.emit('state:changed', {
-            snapshot: this.getSnapshot(),
-            logText,
-          });
-        }
+        if (logText) this._notifyChange(logText);
         return;
       }
 
       if (payload.type !== 'gift') return;
-      const giftMeta = this.config.gifts[payload.giftId];
-      const handler = this.giftHandlers[payload.giftId];
-      if (!giftMeta || !handler) return;
-
-      const count = Math.max(1, Number(payload.count) || 1);
+      const { giftId, count = 1 } = payload;
+      if (typeof giftId !== 'string' || !Object.hasOwn(this.giftHandlers, giftId)) return;
+      if (!Number.isSafeInteger(count) || count < 1) return;
 
       // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
       this.advanceClock();
-      const logText = handler(user, count, giftMeta);
-      const giftSfx = {
-        heart: 'join',
-        rose: 'transform',
-        lollipop: 'transform',
-        firework: 'firework',
-        sunglasses: 'leader',
-      };
-      this.eventBus.emit('sfx', { kind: giftSfx[payload.giftId] || 'join' });
+      const found = this._findRunnerPos(user.id);
+      const qIdx = found ? -1 : this._findInQueue(user.id);
+      const participant = found?.runner ?? this.queue[qIdx] ?? this._createParticipant(user);
+      const addSec = this.config.gameplay.giftDurationSec * count;
+      participant.remainingSec += addSec;
+      participant.score += this.config.gifts[giftId].score * count;
+      participant.lastActiveAt = Date.now();
 
-      this.eventBus.emit('state:changed', {
-        snapshot: this.getSnapshot(),
-        logText,
-      });
+      // 墨镜直接接管领跑位，无需先排队。
+      const joined = !found && qIdx < 0 && giftId !== 'sunglasses'
+        ? this._joinNew(participant) : null;
+      const logText = this.giftHandlers[giftId]({ user, participant, count, addSec, found, qIdx, joined });
+      this._runnerList = null;
+      this.eventBus.emit('sfx', { kind: this.config.gifts[giftId].sfx });
+      this._notifyChange(`${logText}（+${addSec}秒）`);
     }
 
-    _createEmptyLanes() {
-      return Array.from({ length: this.config.gameplay.lanes }, () => []);
+    _notifyChange(logText) {
+      this.eventBus.emit('state:changed', { logText });
     }
 
     // 领跑在前，其余按行交错扁平化，供 HUD 与模拟面板复用
     get runners() {
+      // 缓存排位顺序，计时通过角色引用实时更新。送礼、下场和重置时失效。
+      if (this._runnerList) return this._runnerList;
       const list = this.leader ? [this.leader] : [];
       const maxLen = Math.max(0, ...this.lanes.map((l) => l.length));
       for (let pos = 0; pos < maxLen; pos++) {
@@ -93,6 +84,7 @@
           if (lane[pos]) list.push(lane[pos]);
         }
       }
+      this._runnerList = list;
       return list;
     }
 
@@ -130,7 +122,7 @@
     }
 
     tick(dtSec) {
-      // 跨过下场时刻时，补位者只消耗上场后的时间。无排队时一次结算。
+      // 跨过下场时刻时，补位者只消耗上场后的时间。领跑到期也需按时接任。
       let remaining = dtSec;
       while (remaining > 0) {
         let step = remaining;
@@ -166,10 +158,7 @@
           this.lapBannerText = this.lapBannerTimer > 0 ? `🏁 本轮第 ${mod}/${lapsPerRound} 圈完成！` : '';
           logText = `本轮第 ${mod}/${lapsPerRound} 圈完成（累计 ${newCompleted} 圈）`;
         }
-        this.eventBus.emit('state:changed', {
-          snapshot: this.getSnapshot(),
-          logText,
-        });
+        this._notifyChange(logText);
       } else if (this.lapBannerTimer > 0) {
         this.lapBannerTimer = Math.max(0, this.lapBannerTimer - dtSec);
         if (this.lapBannerTimer === 0) this.lapBannerText = '';
@@ -228,6 +217,8 @@
         }
       }
 
+      if (!exited.length) return;
+      this._runnerList = null;
       if (!this.leader) {
         this._promoteNextLeader();
       }
@@ -236,26 +227,24 @@
       const promoted = [];
       while (this.queue.length > 0 && this._runnerCount() < this.config.gameplay.maxRunners) {
         const next = this.queue.shift();
-        this._feedback(next, '排队补位上场!');
+        // 候场期间计时暂停，补位时不重播之前的互动。
+        next.highlightTimer = 0;
+        next.bubbleTimer = 0;
+        next.jumpTimer = 0;
         const laneIdx = this._pickShortestLane();
         this.lanes[laneIdx].push(next);
         promoted.push(next);
       }
 
-      if (exited.length > 0 || promoted.length > 0) {
-        const exitNames = exited.slice(0, 3).map((r) => r.nickname).join('、');
-        const exitSummary = exited.length > 3 ? `${exitNames} 等 ${exited.length} 人` : exitNames;
-        let logText = `${exitSummary} 时限已到下场`;
-        if (promoted.length > 0) {
-          const promoNames = promoted.slice(0, 3).map((r) => r.nickname).join('、');
-          const promoSummary = promoted.length > 3 ? `${promoNames} 等 ${promoted.length} 人` : promoNames;
-          logText += `，${promoSummary} 从排队补位上场`;
-        }
-        this.eventBus.emit('state:changed', {
-          snapshot: this.getSnapshot(),
-          logText,
-        });
+      const exitNames = exited.slice(0, 3).map((r) => r.nickname).join('、');
+      const exitSummary = exited.length > 3 ? `${exitNames} 等 ${exited.length} 人` : exitNames;
+      let logText = `${exitSummary} 时限已到下场`;
+      if (promoted.length > 0) {
+        const promoNames = promoted.slice(0, 3).map((r) => r.nickname).join('、');
+        const promoSummary = promoted.length > 3 ? `${promoNames} 等 ${promoted.length} 人` : promoNames;
+        logText += `，${promoSummary} 从排队补位上场`;
       }
+      this._notifyChange(logText);
     }
 
     // 调试用：快进指定秒数，方便验证单人到点下场与排队补位
@@ -265,19 +254,21 @@
       this.tick(delta);
     }
 
-    reset() {
+    _clearState() {
       this.lastTickMs = performance.now();
       this.leader = null;
-      this.lanes = this._createEmptyLanes();
+      this._runnerList = null;
+      this.lanes = Array.from({ length: this.config.gameplay.lanes }, () => []);
       this.queue = [];
       this.lapProgressFloat = 0;
       this.completedLaps = 0;
       this.lapBannerText = '';
       this.lapBannerTimer = 0;
-      this.eventBus.emit('state:changed', {
-        snapshot: this.getSnapshot(),
-        logText: '已重置全场跑操',
-      });
+    }
+
+    reset() {
+      this._clearState();
+      this._notifyChange('已重置全场跑操');
     }
 
     getSnapshot() {
@@ -309,7 +300,7 @@
       };
     }
 
-    _createParticipant(user, initialScore, durationSec) {
+    _createParticipant(user) {
       const avatarIndex = Math.floor(Math.random() * this.config.avatars.length);
       return {
         id: user.id,
@@ -317,9 +308,8 @@
         level: user.level,
         avatarIndex,
         gender: Math.random() > 0.5 ? 'female' : 'male',
-        score: initialScore,
-        remainingSec: durationSec || this.config.gameplay.runnerDurationSec,
-        lastActiveAt: Date.now(),
+        score: 0,
+        remainingSec: 0,
         phaseOffset: Math.random() * Math.PI * 2,
         highlightTimer: 0,
         jumpTimer: 0,
@@ -352,48 +342,28 @@
     }
 
     _feedback(r, text, gift = null) {
+      r.finding = false;
       r.highlightTimer = 3.2;
       r.bubbleTimer = this.config.gameplay.bubbleDurationSec;
       r.bubbleText = text;
       r.bubbleGift = gift;
     }
 
-    _ensureJoined(user, scoreDelta, durationSec) {
-      const existing = this._findRunnerPos(user.id);
-      if (existing) {
-        const r = existing.runner;
-        r.score += scoreDelta;
-        r.lastActiveAt = Date.now();
-        return {
-          participant: r,
-          location: existing.isLeader ? 'leader' : 'runner',
-          laneIdx: existing.laneIdx,
-        };
-      }
-
-      const qIdx = this._findInQueue(user.id);
-      if (qIdx >= 0) {
-        this.queue[qIdx].score += scoreDelta;
-        this.queue[qIdx].lastActiveAt = Date.now();
-        return { participant: this.queue[qIdx], location: 'queue' };
-      }
-
-      const fresh = this._createParticipant(user, scoreDelta, durationSec);
-
+    _joinNew(fresh) {
       // 首位入场者默认担任领跑
       if (!this.leader) {
         this.leader = fresh;
-        return { participant: fresh, location: 'leader', laneIdx: -1 };
+        return { location: 'leader', laneIdx: -1 };
       }
 
       if (this._runnerCount() < this.config.gameplay.maxRunners) {
         const laneIdx = this._pickShortestLane();
         this.lanes[laneIdx].push(fresh);
-        return { participant: fresh, location: 'runner', laneIdx };
+        return { location: 'runner', laneIdx };
       }
 
       this.queue.push(fresh);
-      return { participant: fresh, location: 'queue' };
+      return { location: 'queue' };
     }
 
     _handleComment(user, content) {
@@ -403,6 +373,7 @@
         if (runner) {
           runner.lastActiveAt = Date.now();
           this._feedback(runner, '我在这里!');
+          runner.finding = true;
           runner.highlightTimer = 4.5;
           runner.jumpTimer = 0.75;
           this.eventBus.emit('sfx', { kind: 'find' });
@@ -412,7 +383,7 @@
         if (qIdx >= 0) {
           return `${user.nickname} 发「找我」（当前排队第 ${qIdx + 1} 位）`;
         }
-        return `${user.nickname} 发「找我」（尚未上场，送小心心即可加入）`;
+        return `${user.nickname} 发「找我」（尚未上场，送任意礼物即可加入）`;
       }
 
       if (content.includes('跳') || content.includes('加油')) {
@@ -433,64 +404,46 @@
       return '';
     }
 
-    _handleJoinOrCheer(user, count) {
-      const score = this.config.gifts.heart.score * count;
-      const addSec = this.config.gameplay.heartDurationSec * count;
-      const already = this._findRunner(user.id);
-      if (already) {
-        already.score += score;
-        already.remainingSec += addSec;
-        already.lastActiveAt = Date.now();
-        this._feedback(already, `+${addSec}秒!`, 'heart');
-        return `${user.nickname} 送出小心心×${count}，续时 +${addSec}秒（剩余 ${Math.ceil(already.remainingSec)}秒）`;
+    _handleJoinOrCheer({ user, participant, count, addSec, found, qIdx, joined }) {
+      if (found) {
+        this._feedback(participant, `+${addSec}秒!`, 'heart');
+        return `${user.nickname} 送出小心心×${count}，剩余 ${Math.ceil(participant.remainingSec)}秒`;
       }
-      const qIdx = this._findInQueue(user.id);
       if (qIdx >= 0) {
-        const queued = this.queue[qIdx];
-        queued.score += score;
-        queued.remainingSec += addSec;
-        queued.lastActiveAt = Date.now();
-        return `${user.nickname} 送出小心心×${count}（排队中），上场时长累计 ${Math.ceil(queued.remainingSec)}秒`;
+        return `${user.nickname} 送出小心心×${count}（排队中），上场时长累计 ${Math.ceil(participant.remainingSec)}秒`;
       }
-      const { participant, location, laneIdx } = this._ensureJoined(user, score, addSec);
-      this._feedback(participant, location === 'leader' ? `首任领跑${addSec}秒!` : `上场${addSec}秒!`, 'heart');
+      const { location, laneIdx } = joined;
       if (location === 'leader') {
-        return `${user.nickname} 送出小心心，成为领跑（${addSec}秒）`;
+        return `${user.nickname} 送出小心心×${count}，成为领跑`;
       }
       return location === 'runner'
-        ? `${user.nickname} 送出小心心，加入第 ${laneIdx + 1} 队（${addSec}秒）`
-        : `${user.nickname} 送出小心心，已加入排队（上场 ${addSec}秒）`;
+        ? `${user.nickname} 送出小心心×${count}，加入第 ${laneIdx + 1} 队`
+        : `${user.nickname} 送出小心心×${count}，已加入排队`;
     }
 
-    _handleChangeGender(user, count) {
-      const score = this.config.gifts.rose.score * count;
-      const { participant, location } = this._ensureJoined(user, score);
-      participant.gender = participant.gender === 'female' ? 'male' : 'female';
+    _handleChangeGender({ user, participant, count, qIdx, joined }) {
+      if (count % 2 === 1) {
+        participant.gender = participant.gender === 'female' ? 'male' : 'female';
+      }
       const genderText = participant.gender === 'female' ? '女生装扮🎀' : '男生装扮🧢';
       this._feedback(participant, genderText, 'rose');
-      const where = location === 'queue' ? '（排队中）' : '';
-      return `${user.nickname} 送出玫瑰，切换为${genderText}${where}`;
+      const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
+      return `${user.nickname} 送出玫瑰×${count}，当前为${genderText}${where}`;
     }
 
-    _handleChangeAvatar(user, count) {
-      const score = this.config.gifts.lollipop.score * count;
-      const { participant, location } = this._ensureJoined(user, score);
-      participant.avatarIndex = (participant.avatarIndex + 1) % this.config.avatars.length;
+    _handleChangeAvatar({ user, participant, count, qIdx, joined }) {
+      const total = this.config.avatars.length;
+      participant.avatarIndex = (participant.avatarIndex + count % total) % total;
       const avatarName = this.config.avatars[participant.avatarIndex].name;
       this._feedback(participant, `变身${avatarName}!`, 'lollipop');
-      const where = location === 'queue' ? '（排队中）' : '';
-      return `${user.nickname} 送出棒棒糖，换形象为「${avatarName}」${where}`;
+      const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
+      return `${user.nickname} 送出棒棒糖×${count}，换形象为「${avatarName}」${where}`;
     }
 
-    _handleCutInLine(user, count) {
-      const score = this.config.gifts.firework.score * count;
-      const found = this._findRunnerPos(user.id);
-
+    _handleCutInLine({ user, participant, found, qIdx, joined }) {
       // 已在跑道或领跑位
       if (found) {
         const { laneIdx, pos, runner, isLeader } = found;
-        runner.score += score;
-        runner.lastActiveAt = Date.now();
 
         if (isLeader) {
           this._feedback(runner, '我已经是领跑啦!');
@@ -511,11 +464,8 @@
       }
 
       // 在「排队等候」中：和排队前一人互换；已是第 1 名则顶替跑道末尾一人上场
-      const qIdx = this._findInQueue(user.id);
       if (qIdx >= 0) {
-        const queued = this.queue[qIdx];
-        queued.score += score;
-        queued.lastActiveAt = Date.now();
+        const queued = participant;
 
         if (qIdx > 0) {
           const prev = this.queue[qIdx - 1];
@@ -541,7 +491,7 @@
       }
 
       // 未在场的新观众直接送礼花：先加入最短跑道（或排队），若本队前面有人则立刻插前 1 人
-      const { participant, location, laneIdx } = this._ensureJoined(user, score);
+      const { location, laneIdx } = joined;
       if (location === 'leader') {
         this._feedback(participant, '首任领跑!', 'firework');
         return `${user.nickname} 送出礼花，成为领跑！`;
@@ -556,7 +506,6 @@
           this._feedback(participant, '插队报到!', 'firework');
           return `${user.nickname} 送出礼花加入第 ${laneIdx + 1} 队，并插了 ${prev.nickname} 的队`;
         }
-        this._feedback(participant, '加入跑操!');
         return `${user.nickname} 送出礼花，加入第 ${laneIdx + 1} 队！`;
       }
       if (location === 'queue' && this.queue.length >= 2) {
@@ -566,25 +515,18 @@
         this.queue[last] = prev;
         return `${user.nickname} 送出礼花排队，并插了 ${prev.nickname} 的队`;
       }
-      return `${user.nickname} 送出礼花，加入跑操！`;
+      return `${user.nickname} 送出礼花，已加入排队！`;
     }
 
     // 墨镜：直接替换当前领跑站上最前方领跑位，原领跑退回跑道排头继续跑
-    _handleTakeLead(user, count) {
-      const score = this.config.gifts.sunglasses.score * count;
-      const found = this._findRunnerPos(user.id);
-
-      if (found && found.isLeader) {
-        found.runner.score += score;
-        found.runner.lastActiveAt = Date.now();
-        this._feedback(found.runner, '稳坐领跑位!', 'sunglasses');
+    _handleTakeLead({ user, participant: challenger, found, qIdx }) {
+      if (found?.isLeader) {
+        this._feedback(challenger, '稳坐领跑位!', 'sunglasses');
         return `${user.nickname} 送出墨镜，继续稳坐领跑位！`;
       }
 
       if (found) {
-        const challenger = this.lanes[found.laneIdx].splice(found.pos, 1)[0];
-        challenger.score += score;
-        challenger.lastActiveAt = Date.now();
+        this.lanes[found.laneIdx].splice(found.pos, 1);
         const oldLeader = this.leader;
         if (oldLeader) {
           this.lanes[found.laneIdx].unshift(oldLeader);
@@ -596,16 +538,7 @@
           : `${user.nickname} 送出墨镜，站上领跑位！`;
       }
 
-      let challenger;
-      const qIdx = this._findInQueue(user.id);
-      if (qIdx >= 0) {
-        challenger = this.queue.splice(qIdx, 1)[0];
-        challenger.score += score;
-        challenger.lastActiveAt = Date.now();
-      } else {
-        challenger = this._createParticipant(user, score);
-      }
-
+      if (qIdx >= 0) this.queue.splice(qIdx, 1);
       const oldLeader = this.leader;
       this.leader = challenger;
       if (oldLeader) {

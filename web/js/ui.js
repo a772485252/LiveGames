@@ -4,10 +4,10 @@
   const LiveApp = (global.LiveApp = global.LiveApp || {});
 
   class UIController {
-    constructor(config, eventBus, gameState) {
+    constructor(config, eventBus, getSnapshot) {
       this.config = config;
       this.eventBus = eventBus;
-      this.gameState = gameState;
+      this.getSnapshot = getSnapshot;
       this.simSeq = 100;
       this.hudDirty = true;
 
@@ -61,10 +61,10 @@
 
     _buildGiftLegend() {
       const gifts = Object.values(this.config.gifts);
-      this.els.giftLegend.innerHTML = gifts
+      this.els.giftLegend.innerHTML = `<span>每件+${this.config.gameplay.giftDurationSec}秒</span>` + gifts
         .map(
           (g) =>
-            `<span class="legend-item"><span class="legend-icon">${g.icon}</span><span>${g.actionLabel}${g.id === 'heart' ? this.config.gameplay.heartDurationSec + '秒' : ''}</span></span>`
+            `<span class="legend-item"><span class="legend-icon">${g.icon}</span><span>${g.actionLabel}</span></span>`
         )
         .join('');
     }
@@ -124,22 +124,19 @@
       });
 
       this.els.btnAddBatch.addEventListener('click', () => {
-        for (let i = 0; i < 15; i++) {
-          this.emitGift('heart', this._createRandomUser());
-        }
+        const { maxRunners, runners } = this.getSnapshot();
+        const need = Math.min(15, maxRunners - runners.length);
+        if (need > 0) this._addBatch(need);
       });
 
       this.els.btnFillQueue.addEventListener('click', () => {
-        const targetTotal = this.config.gameplay.maxRunners + 6;
-        const currentTotal = this.gameState.runners.length + this.gameState.queue.length;
-        const need = Math.max(3, targetTotal - currentTotal);
-        for (let i = 0; i < need; i++) {
-          this.emitGift('heart', this._createRandomUser());
-        }
+        const { maxRunners, runners, queue } = this.getSnapshot();
+        const need = maxRunners + 6 - runners.length - queue.length;
+        if (need > 0) this._addBatch(need);
       });
 
-      this.els.btnFastForward.addEventListener('click', () => this.gameState.fastForward(30));
-      this.els.btnReset.addEventListener('click', () => this.gameState.reset());
+      this.els.btnFastForward.addEventListener('click', () => this.eventBus.emit('sim:fast-forward'));
+      this.els.btnReset.addEventListener('click', () => this.eventBus.emit('sim:reset'));
       // 镜头只影响画面，不改玩法状态
       this.els.btnCamera.addEventListener('click', () => this.eventBus.emit('camera:toggle'));
 
@@ -184,7 +181,8 @@
 
     _resolveSimUser(giftId) {
       const inputName = this.els.simUserInput.value.trim();
-      const pool = [...this.gameState.runners, ...this.gameState.queue];
+      const { runners, queue } = this.getSnapshot();
+      const pool = runners.concat(queue);
       const existing = inputName ? pool.find((p) => p.nickname === inputName) : null;
 
       // 只要昵称框有名字，所有礼物（含小心心续时）都作用于该观众
@@ -210,11 +208,21 @@
       return { id: picked.id, nickname: picked.nickname, avatar: '', level: picked.level };
     }
 
-    _createRandomUser() {
-      const usedNames = new Set([
-        ...this.gameState.runners.map((r) => r.nickname),
-        ...this.gameState.queue.map((q) => q.nickname),
-      ]);
+    _usedNames() {
+      const { runners, queue } = this.getSnapshot();
+      return new Set(runners.concat(queue).map((r) => r.nickname));
+    }
+
+    _addBatch(count) {
+      const usedNames = this._usedNames();
+      for (let i = 0; i < count; i++) {
+        const user = this._createRandomUser(usedNames);
+        usedNames.add(user.nickname);
+        this.emitGift('heart', user);
+      }
+    }
+
+    _createRandomUser(usedNames = this._usedNames()) {
       const names = this.config.demoNames;
       let nickname = '';
 
@@ -244,6 +252,9 @@
 
     syncHUD(snapshot) {
       this.hudDirty = false;
+      const trackFull = snapshot.runners.length >= snapshot.maxRunners;
+      this.els.btnAddBatch.disabled = trackFull;
+      this.els.btnFillQueue.disabled = trackFull && snapshot.queue.length >= 6;
       this.els.runnerCount.textContent = `${snapshot.runners.length}/${snapshot.maxRunners}`;
       this.syncTiming(snapshot);
 
@@ -259,7 +270,7 @@
       this.els.queueCount.textContent = String(snapshot.queue.length);
       const visible = snapshot.queue.slice(0, this.config.gameplay.maxVisibleQueue);
       if (visible.length === 0) {
-        this.els.queueList.innerHTML = '<li class="queue-empty">暂无排队，送小心心加入</li>';
+        this.els.queueList.innerHTML = '<li class="queue-empty">暂无排队，送任意礼物加入</li>';
       } else {
         this.els.queueList.innerHTML = visible
           .map(

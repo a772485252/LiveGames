@@ -14,7 +14,7 @@
       horizontal: new LiveApp.HorizontalRenderer(ctx, config),
       oval: new LiveApp.OvalRenderer(ctx, config),
     };
-    const ui = new LiveApp.UIController(config, eventBus, gameState);
+    const ui = new LiveApp.UIController(config, eventBus, () => gameState.getSnapshot());
 
     // 镜头切换：只换渲染器，状态机与队列顺序不变
     const stageEl = document.getElementById('stage');

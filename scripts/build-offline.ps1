@@ -20,6 +20,11 @@ $html = [regex]::Replace($html, '<script\s+src="([^"]+)"></script>', {
   param($m)
   $jsPath = Join-Path $webDir $m.Groups[1].Value
   $js = [System.IO.File]::ReadAllText($jsPath, $utf8)
+  $js = [regex]::Replace($js, 'assets/(?:heads|sprites)/[a-zA-Z0-9_-]+\.png', {
+    param($asset)
+    $bytes = [System.IO.File]::ReadAllBytes((Join-Path $webDir $asset.Value))
+    'data:image/png;base64,' + [Convert]::ToBase64String($bytes)
+  })
   $js = $js -replace '</script>', '<\/script>'
   "<script>`n$js`n</script>"
 })

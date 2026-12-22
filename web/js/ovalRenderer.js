@@ -11,7 +11,7 @@
       this.config = config;
       this.cfg = config.oval;
       const { cx, cy } = this.cfg;
-      this.panel = { left: cx - 170, right: cx + 170, top: cy - 224, bottom: cy + 206 };
+      this.panel = { left: cx - 180, right: cx + 180, top: cy - 280, bottom: cy + 220 };
       this.elapsed = 0;
       this.view = new Map(); // runnerId -> { offset, lane } 仅用于平滑移动
       this.props = this._generateProps();
@@ -43,7 +43,7 @@
           y,
           kind: i % 4 === 0 ? 'flower' : 'tuft',
           scale: 0.72 + rand() * 0.45,
-          tint: i % 2 === 0 ? '#85BC4C' : '#76AD3F',
+          tint: i % 2 === 0 ? '#92C6A8' : '#82BA9A',
         });
       }
       return items;
@@ -123,9 +123,9 @@
     _drawField(ctx) {
       const { width, height } = this.config.stage;
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, '#B5E17A');
-      grad.addColorStop(0.5, '#A5D56A');
-      grad.addColorStop(1, '#94C659');
+      grad.addColorStop(0, '#D9F2E3');
+      grad.addColorStop(0.5, '#CDEBD9');
+      grad.addColorStop(1, '#BDE2CE');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
@@ -133,7 +133,7 @@
       const skyGrad = ctx.createLinearGradient(0, 0, 0, 260);
       skyGrad.addColorStop(0, '#BFEAFF');
       skyGrad.addColorStop(0.75, '#DFF4E5');
-      skyGrad.addColorStop(1, 'rgba(181, 225, 122, 0)');
+      skyGrad.addColorStop(1, 'rgba(217, 242, 227, 0)');
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, 260);
 
@@ -204,7 +204,7 @@
       ctx.fill();
 
       // 四条跑道由外到内微区分色，增强层次与道次辨识度
-      const laneColors = ['#DD634A', '#D3563D', '#DD634A', '#CF5138'];
+      const laneColors = ['#8FAED4', '#96B4D9', '#8FAED4', '#89A9D0'];
       ctx.save();
       for (let i = 0; i < lanes; i++) {
         this._trackPath(ctx, i * laneW);
@@ -299,7 +299,7 @@
       const top = cy - innerH;
       const bottom = cy + innerH;
       for (let y = top, i = 0; y < bottom; y += 52, i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#9ED160' : '#92C655';
+        ctx.fillStyle = i % 2 === 0 ? '#DCF1EA' : '#D3EBE3';
         ctx.fillRect(cx - innerW, y, innerW * 2, 52);
       }
       ctx.strokeStyle = 'rgba(255, 253, 247, 0.5)';
@@ -311,7 +311,7 @@
     }
 
     _drawScoreboard(ctx, snapshot) {
-      const { cx, cy } = this.cfg;
+      const { cx } = this.cfg;
       const { leader, queue } = snapshot;
       const { left, right, top, bottom } = this.panel;
       const w = right - left;
@@ -324,7 +324,7 @@
       ctx.fill();
 
       P.roundRect(ctx, left, top, w, h, 30);
-      ctx.fillStyle = 'rgba(255, 252, 244, 0.96)';
+      ctx.fillStyle = '#FFFBEF';
       ctx.fill();
       ctx.strokeStyle = P.CREAM;
       ctx.lineWidth = 4;
@@ -338,7 +338,7 @@
       const tips = [
         '发「找我」点亮自己的小动物',
         '发「跳一下」随机小动物起跳',
-        `送 💗 即可加入同跑 ${this.config.gameplay.heartDurationSec} 秒`,
+        `任意礼物加入同跑，每件 +${this.config.gameplay.giftDurationSec} 秒`,
       ];
       const isSprint = snapshot.isFinalLap && !snapshot.lapBannerText;
       const tipText = snapshot.lapBannerText
@@ -353,36 +353,39 @@
       ctx.font = `800 20px ${P.FONT}`;
       ctx.fillText(tipText, 0, 41, w - 52);
 
-      // 2) 中段：领队与排队状态
-      P.roundRect(ctx, -64, 78, 128, 34, 17);
-      ctx.fillStyle = '#FFE3B5';
+      // 直接复用跑道上的领队和动画时钟。
+      if (leader) {
+        P.drawCharacter(ctx, {
+          x: -86, y: 241, r: leader, scale: 1.24, leader: true, highlighted: true,
+        }, this.config, this.elapsed);
+      }
+      const textX = leader ? 77 : 0;
+      P.roundRect(ctx, textX - 58, 108, 116, 34, 17);
+      ctx.fillStyle = '#FFD166';
       ctx.fill();
-      ctx.fillStyle = '#924021';
-      ctx.font = `800 20px ${P.FONT}`;
-      ctx.fillText('★ 领队', 0, 96);
-
       ctx.fillStyle = P.INK;
-      ctx.font = `900 32px ${P.FONT}`;
-      const name = leader
-        ? this.config.avatars[leader.avatarIndex].emoji + ' ' + leader.nickname
-        : '虚位以待';
-      ctx.fillText(P.shortLabel(name, 8), 0, 140, w - 40);
+      ctx.font = `800 20px ${P.FONT}`;
+      ctx.fillText('★ 领队', textX, 126);
+
+      ctx.font = `900 27px ${P.FONT}`;
+      ctx.fillText(leader ? P.shortLabel(leader.nickname, 6) : '虚位以待', textX, 174, 166);
 
       ctx.fillStyle = '#715647';
       ctx.font = `700 20px ${P.FONT}`;
       if (queue.length) {
-        ctx.fillText(`排队 ${queue.length} 人 · 下一位 ${P.shortLabel(queue[0].nickname, 5)}`, 0, 178, w - 36);
+        ctx.fillText(`排队 ${queue.length} 人`, textX, 216, 166);
+        ctx.fillText(`下一位 ${P.shortLabel(queue[0].nickname, 4)}`, textX, 247, 166);
       } else {
-        ctx.fillText(leader ? '暂无排队 · 送 💗 立刻加入' : '发弹幕互动 · 送 💗 抢领跑', 0, 178, w - 36);
+        ctx.fillText(leader ? '暂无排队' : '送 💗 成为首位领队', textX, 222);
       }
 
       // 3) 下段：两列图文礼物玩法表
-      P.roundRect(ctx, -w / 2 + 16, 204, w - 32, 34, 12);
+      P.roundRect(ctx, -w / 2 + 16, 310, w - 32, 34, 12);
       ctx.fillStyle = '#4A3428';
       ctx.fill();
       ctx.fillStyle = '#FFFDF7';
       ctx.font = `800 19px ${P.FONT}`;
-      ctx.fillText('🐾 礼物玩法', 0, 222);
+      ctx.fillText(`🐾 礼物玩法 · 每件 +${this.config.gameplay.giftDurationSec} 秒`, 0, 328);
 
       const gifts = Object.values(this.config.gifts);
       ctx.textAlign = 'left';
@@ -390,8 +393,8 @@
         const g = gifts[i];
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const gx = -w / 2 + 24 + col * 150;
-        const gy = 266 + row * 54;
+        const gx = -w / 2 + 24 + col * (w / 2 - 16);
+        const gy = 370 + row * 48;
         ctx.font = `700 26px ${P.FONT}`;
         ctx.fillText(g.icon, gx, gy + 2);
         ctx.fillStyle = P.INK;
@@ -399,8 +402,7 @@
         ctx.fillText(g.name, gx + 34, gy - 8, 108);
         ctx.fillStyle = '#B8432A';
         ctx.font = `700 16px ${P.FONT}`;
-        const desc = g.id === 'heart' ? `${g.actionLabel}${this.config.gameplay.heartDurationSec}秒` : g.actionLabel;
-        ctx.fillText(desc, gx + 34, gy + 14, 108);
+        ctx.fillText(g.actionLabel, gx + 34, gy + 14, 108);
       }
 
       ctx.restore();
@@ -466,10 +468,7 @@
       }
 
       items.sort((a, b) => a.y - b.y);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base, {
-        compact: true,
-        panel: this.panel,
-      });
+      P.drawTeam(ctx, items, this.config, this.elapsed, base);
     }
   }
 

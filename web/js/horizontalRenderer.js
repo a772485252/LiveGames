@@ -34,7 +34,7 @@
             : trackBottom + 45 + rand() * (height - trackBottom - 100),
           kind: i % 5 === 0 ? 'flower' : 'tuft',
           scale: 0.75 + rand() * 0.5,
-          tint: i % 2 === 0 ? '#85BC4C' : '#76AD3F',
+          tint: i % 2 === 0 ? '#92C6A8' : '#82BA9A',
         });
       }
       return items;
@@ -78,9 +78,9 @@
     _drawGrass(ctx) {
       const { width, height } = ctx.canvas;
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, '#B3DF78');
-      grad.addColorStop(0.5, '#A5D56A');
-      grad.addColorStop(1, '#97C95C');
+      grad.addColorStop(0, '#D9F2E3');
+      grad.addColorStop(0.5, '#CDEBD9');
+      grad.addColorStop(1, '#BDE2CE');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
@@ -120,8 +120,9 @@
       ctx.fillRect(0, trackTop - 12, width, trackHeight + 24);
 
       const grad = ctx.createLinearGradient(0, trackTop, 0, trackBottom);
-      grad.addColorStop(0, '#DF644B');
-      grad.addColorStop(1, '#CE533B');
+      grad.addColorStop(0, '#96B4D9');
+      grad.addColorStop(0.5, '#8FAED4');
+      grad.addColorStop(1, '#88A8CF');
       ctx.fillStyle = grad;
       ctx.fillRect(0, trackTop, width, trackHeight);
 
@@ -251,7 +252,6 @@
 
           items.push({
             r, x: v.x, y: v.y, leader: false, highlighted: r.highlightTimer > 0,
-            minTop: laneIdx === 0 ? trackTop - laneH / 2 : ty - laneH + 8,
           });
         }
       }
@@ -271,7 +271,6 @@
 
         items.push({
           r, x: v.x, y: v.y, leader: true, highlighted: true,
-          minTop: trackTop - laneH / 2,
         });
       }
 
@@ -280,9 +279,7 @@
       }
 
       items.sort((a, b) => a.y - b.y);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base, {
-        compact: true,
-      });
+      P.drawTeam(ctx, items, this.config, this.elapsed, base);
       return hidden;
     }
 
