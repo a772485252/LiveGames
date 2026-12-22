@@ -46,7 +46,8 @@
     const burst = runner.bubbleTimer > 0 ? Math.max(0, 1 - age / 0.5) : 0;
     const cycle = elapsed * 11 + runner.phaseOffset * 0.08;
     const swing = Math.sin(cycle);
-    const bounce = swing * swing * 6;
+    const jumpArc = runner.jumpTimer > 0 ? Math.sin(Math.min(1, runner.jumpTimer / 0.75) * Math.PI) * 30 : 0;
+    const bounce = swing * swing * 6 + jumpArc;
 
     ctx.save();
     ctx.translate(x, y);
@@ -88,8 +89,47 @@
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 34, 32 - bounce * 0.5, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 34, Math.max(14, 32 - bounce * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // 领跑专属金色滑板与轻尾迹（仅表现层，不改变队伍排位）
+    if (leader) {
+      ctx.save();
+      if (facing === 1) ctx.scale(-1, 1);
+      ctx.translate(0, -jumpArc * 0.5);
+      // 滑板尾迹
+      ctx.strokeStyle = 'rgba(255, 227, 138, 0.75)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(32, 26);
+      ctx.lineTo(48 + Math.sin(elapsed * 14) * 5, 26);
+      ctx.moveTo(28, 32);
+      ctx.lineTo(40 + Math.cos(elapsed * 14) * 4, 32);
+      ctx.stroke();
+      // 滑板轮子
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(-16, 33, 5.5, 0, Math.PI * 2);
+      ctx.arc(16, 33, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFD166';
+      ctx.beginPath();
+      ctx.arc(-16, 33, 2.2, 0, Math.PI * 2);
+      ctx.arc(16, 33, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // 滑板板面
+      roundRect(ctx, -32, 22, 64, 10, 5);
+      ctx.fillStyle = '#FF9F43';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      roundRect(ctx, -20, 24.5, 40, 4, 2);
+      ctx.fillStyle = '#FFE89E';
+      ctx.fill();
+      ctx.restore();
+    }
 
     ctx.save();
     if (burst > 0) {
@@ -327,69 +367,95 @@
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   }
 
-  // 先按纵深画角色，再按领队、近期互动、普通观众的顺序分配文字空间。
+  // 全员名牌常驻显示（不因碰脸隐藏闪烁）；按普通 -> 高亮 -> 领队分层置顶，气泡限制并发并防重叠。
   function drawTeam(ctx, items, config, elapsed, base, { compact, panel }) {
-    const occupied = panel ? [panel] : [];
     const width = config.stage.width;
     for (const it of items) {
-      const { x, y, highlighted } = it;
-      const scale = highlighted ? base * 1.12 : base;
-      it.scale = scale;
+      const { highlighted } = it;
+      it.scale = highlighted ? base * 1.12 : base;
       drawCharacter(ctx, it, config, elapsed);
-      // 直道行距固定，只有弯道需要额外避让其他角色的脸。
-      if (panel) occupied.push({
-        left: x - 30 * scale, right: x + 30 * scale,
-        top: y - 57 * scale, bottom: y + 3 * scale,
-      });
     }
 
-    function reserve(x, top, w, h) {
-      const left = Math.max(4, Math.min(width - w - 4, Math.round(x - w / 2)));
-      const box = { left, top, right: left + w, bottom: top + h };
-      if (occupied.some((other) => overlaps(box, other))) return null;
-      occupied.push(box);
-      return box;
-    }
+    // 普通名牌先画，高亮与领队后画置顶；高优先级名牌先占位，普通名牌重叠时原地缩成两字短牌避免跳动
+    const ordered = items.slice().sort(
+      (a, b) => a.leader - b.leader || a.highlighted - b.highlighted || a.y - b.y
+    );
+    const bubbleBoxes = panel ? [panel] : [];
+    const platePos = new Map();
+    const occupied = [];
+    const placements = [];
 
-    items.sort((a, b) => b.leader - a.leader || b.r.highlightTimer - a.r.highlightTimer
-      || b.r.lastActiveAt - a.r.lastActiveAt);
-    let bubbles = 0;
-    for (const it of items) {
-      const { x, y, r, scale, minTop = 464 } = it;
+    // 先由高优先级到低优先级定版型，再按从底到顶顺序绘制
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const it = ordered[i];
+      const { x, y, r, scale } = it;
       if (x < 0 || x > width) continue;
-      const plate = getNameplate(r, it, compact);
-      const top = Math.round(y - 62 * scale) - plate.height;
-      if (top < minTop) continue;
-      const box = reserve(x, top, plate.width, plate.height);
-      if (!box) continue;
-      ctx.drawImage(plate, box.left, box.top);
+      let plate = getNameplate(r, it, compact, false);
+      let left = Math.max(4, Math.min(width - plate.width - 4, Math.round(x - plate.width / 2)));
+      let top = Math.max(464, Math.round(y - (compact && !it.highlighted ? 49 : 62) * scale) - plate.height);
+      let box = { left, top, right: left + plate.width, bottom: top + plate.height };
 
-      if (bubbles >= 3 || !r.bubbleText || box.top - 38 < 464) continue;
+      if (compact && !it.leader && !it.highlighted && occupied.some((other) => overlaps(box, other))) {
+        plate = getNameplate(r, it, compact, true);
+        left = Math.max(4, Math.min(width - plate.width - 4, Math.round(x - plate.width / 2)));
+        top = Math.max(464, Math.round(y - 49 * scale) - plate.height);
+        box = { left, top, right: left + plate.width, bottom: top + plate.height };
+      }
+      occupied.push(box);
+      placements.push({ it, plate, left, top });
+    }
+
+    for (let i = placements.length - 1; i >= 0; i--) {
+      const { it, plate, left, top } = placements[i];
+      ctx.drawImage(plate, left, top);
+      platePos.set(it.r.id, { left, top });
+    }
+
+    // 临时气泡按领队与近期互动优先，最多同屏 3 个且互相避让
+    const bubbleCandidates = items.slice().sort(
+      (a, b) => b.leader - a.leader || b.r.highlightTimer - a.r.highlightTimer
+        || b.r.lastActiveAt - a.r.lastActiveAt
+    );
+    let bubbles = 0;
+    for (const it of bubbleCandidates) {
+      const { x, r } = it;
+      if (bubbles >= 3 || !r.bubbleText || r.bubbleTimer <= 0) continue;
+      const pos = platePos.get(r.id);
+      if (!pos || pos.top - 38 < 464) continue;
+
       ctx.save();
       ctx.font = `700 18px ${FONT}`;
       const text = r.bubbleGift ? config.gifts[r.bubbleGift].icon + ' ' + r.bubbleText : r.bubbleText;
       const bubbleW = Math.ceil(ctx.measureText(text).width) + 26;
-      const bubble = reserve(x, box.top - 38, bubbleW, 34);
-      if (bubble) {
+      const left = Math.max(4, Math.min(width - bubbleW - 4, Math.round(x - bubbleW / 2)));
+      const box = { left, top: pos.top - 38, right: left + bubbleW, bottom: pos.top - 4 };
+      if (!bubbleBoxes.some((other) => overlaps(box, other))) {
+        bubbleBoxes.push(box);
         ctx.globalAlpha = Math.min(1, r.bubbleTimer / 0.3);
-        drawBubble(ctx, bubble.left + bubbleW / 2, bubble.top + 17, text, bubbleW);
+        drawBubble(ctx, box.left + bubbleW / 2, box.top + 17, text, bubbleW);
         bubbles++;
       }
       ctx.restore();
     }
   }
 
-  function getNameplate(runner, { leader, highlighted }, compact) {
+  function getNameplate(runner, { leader, highlighted }, compact, tight) {
     const full = leader || highlighted || !compact;
-    // 每人只留当前样式，观众离场后随角色对象回收。
-    let plate = nameplateCache.get(runner);
-    if (!plate || plate.full !== full || plate.leader !== leader || plate.highlighted !== highlighted) {
-      const canvas = plate ? plate.canvas : document.createElement('canvas');
-      paintNameplate(canvas, runner, full, leader, highlighted);
-      plate = { canvas, full, leader, highlighted };
-      nameplateCache.set(runner, plate);
+    const isTight = !full && Boolean(tight);
+    // 按样式键缓存（如正常三字与拥挤两字），避免过弯临界点反复重绘；观众离场随对象回收。
+    let plates = nameplateCache.get(runner);
+    if (!plates) {
+      plates = new Map();
+      nameplateCache.set(runner, plates);
     }
-    return plate.canvas;
+    const key = `${full ? 1 : 0}:${leader ? 1 : 0}:${highlighted ? 1 : 0}:${isTight ? 1 : 0}:${runner.level}`;
+    let canvas = plates.get(key);
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      paintNameplate(canvas, runner, full, leader, highlighted, isTight);
+      plates.set(key, canvas);
+    }
+    return canvas;
   }
 
   function shortLabel(text, maxChars) {
@@ -397,21 +463,26 @@
     return chars.length > maxChars ? chars.slice(0, maxChars).join('') + '…' : text;
   }
 
-  function paintNameplate(canvas, runner, full, leader, highlighted) {
+  function paintNameplate(canvas, runner, full, leader, highlighted, tight) {
     const ctx = canvas.getContext('2d');
-    const label = shortLabel(runner.nickname, full ? 6 : 3);
+    // 全景普通名牌默认取前三字；拥挤重叠时原地缩成两字，保持位置稳定。
+    const label = full
+      ? shortLabel(runner.nickname, 6)
+      : Array.from(runner.nickname).slice(0, tight ? 2 : 3).join('');
 
-    const fontSize = full ? 21 : 17;
-    const pillH = full ? 28 : 22;
+    const fontSize = full ? 22 : 19;
+    const pillH = full ? 30 : 25;
     ctx.font = `700 ${fontSize}px ${FONT}`;
-    const pillW = ctx.measureText(label).width + (full ? 36 : 16);
-    canvas.width = Math.ceil(Math.max(pillW, leader ? 74 : 0)) + 6;
-    canvas.height = leader ? 64 : 36;
-    ctx.translate(canvas.width / 2, canvas.height - 18);
+    const textW = ctx.measureText(label).width;
+    const maxW = tight ? 42 : 62;
+    const pillW = full ? textW + 36 : Math.min(textW, maxW) + 12;
+    canvas.width = Math.ceil(Math.max(pillW, leader ? 76 : 0)) + 6;
+    canvas.height = leader ? 66 : (full ? 38 : 29);
+    ctx.translate(canvas.width / 2, canvas.height - (full ? 19 : 14.5));
     ctx.font = `700 ${fontSize}px ${FONT}`;
 
     roundRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 999);
-    ctx.fillStyle = leader || highlighted ? 'rgba(74, 52, 40, 0.9)' : 'rgba(64, 44, 32, 0.64)';
+    ctx.fillStyle = leader || highlighted ? 'rgba(74, 52, 40, 0.9)' : 'rgba(64, 44, 32, 0.84)';
     ctx.fill();
     if (leader || highlighted) {
       ctx.strokeStyle = leader ? '#FF7A59' : '#FFD166';
@@ -437,7 +508,7 @@
     } else {
       ctx.fillStyle = CREAM;
       ctx.textAlign = 'center';
-      ctx.fillText(label, 0, 0.5);
+      ctx.fillText(label, 0, 0.5, pillW - 10);
     }
 
     if (leader) {

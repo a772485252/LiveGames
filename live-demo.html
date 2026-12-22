@@ -95,6 +95,9 @@ body {
 .hud-top {
   top: 10%;
   flex-direction: column;
+  font-size: 3.2cqw;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 .status-card,
@@ -123,7 +126,7 @@ body {
 .activity-title,
 #runnerCount,
 #timerText {
-  font-size: clamp(4cqw, 13px, 4.7cqw);
+  font-size: 4.2cqw;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -139,8 +142,7 @@ body {
   color: #397530;
 }
 
-.timer-pill,
-.legend-item {
+.timer-pill {
   gap: 1cqw;
 }
 
@@ -173,8 +175,13 @@ body {
 }
 
 .gift-legend {
-  padding: 1cqw 3cqw;
+  padding: 1cqw 2cqw;
   border-radius: 999px;
+  font-size: 3.1cqw;
+}
+
+.legend-item {
+  gap: 0.55cqw;
 }
 
 .legend-item:first-child {
@@ -182,7 +189,9 @@ body {
 }
 
 .legend-icon {
-  font-size: 1.25em;
+  width: 4.2cqw;
+  text-align: center;
+  font-size: 3.7cqw;
   line-height: 1;
 }
 
@@ -459,10 +468,10 @@ body {
     overflow-y: auto;
   }
   .stage-wrapper {
-    /* 给控制台留出操作空间，短屏通过整页滚动查看后续内容。 */
+    /* 优先展示完整舞台，控制台随页面向下滚动。 */
     flex: none;
-    width: min(100%, max(280px, (100vh - 220px) * 9 / 16));
-    width: min(100%, max(280px, (100dvh - 220px) * 9 / 16));
+    width: min(100%, (100vh - 20px) * 9 / 16);
+    width: min(100%, (100dvh - 20px) * 9 / 16);
     height: auto;
   }
   .stage {
@@ -584,6 +593,14 @@ body {
       </div>
 
       <div class="sim-section">
+        <div class="sim-label">免费弹幕互动（口令测试）</div>
+        <div class="quick-btn-grid">
+          <button id="btnCmdFindMe" class="btn btn-soft">发「找我」点亮自己</button>
+          <button id="btnCmdJump" class="btn btn-soft">发「跳一下」起跳</button>
+        </div>
+      </div>
+
+      <div class="sim-section">
         <div class="sim-label">快捷调试</div>
         <div class="quick-btn-grid">
           <button id="btnAddBatch" class="btn btn-soft">+15 观众加入</button>
@@ -621,20 +638,24 @@ body {
     camera: {
       default: 'horizontal',
     },
-    // 横向镜头：与椭圆共用同一套跑道与全员队列
+    // 横向镜头：固定近景（领跑位 + 4 道前 7 排），后排可送礼花插队入镜或切椭圆看全员
     horizontal: {
       trackTop: 680,
       trackHeight: 704,
-      sideMargin: 85,
+      leaderX: 112,
+      formationStartX: 242,
+      rightMargin: 84,
+      visibleCols: 7,
       lapLengthPx: 2400,
     },
-    // 椭圆镜头：全员逆时针绕圈
+    // 椭圆镜头：带圆弧的矩形操场，全员逆时针绕圈
     oval: {
       cx: 540,
-      cy: 1070,
-      outerRadius: 470,
-      trackWidth: 248,
-      straightLen: 120,
+      cy: 1160,
+      halfW: 512,
+      halfH: 660,
+      cornerR: 390,
+      trackWidth: 320,
     },
     gameplay: {
       lanes: 4,
@@ -675,6 +696,13 @@ body {
         actionLabel: '插队',
         icon: '🎉',
         score: 10,
+      },
+      sunglasses: {
+        id: 'sunglasses',
+        name: '墨镜',
+        actionLabel: '抢领跑',
+        icon: '🕶️',
+        score: 20,
       },
     },
     // 素材配置表：Phase 1 使用内置矢量绘制；Phase 2 填入 spriteUrl 即可无缝替换图片
@@ -787,10 +815,10 @@ body {
       this.config = config;
       this.eventBus = eventBus;
       this.lastTickMs = performance.now();
-      // 跑道结构归状态机统一维护：每条跑道独立成队，切镜头不变
+      // 跑道结构归状态机统一维护：1 名独立领跑 + 4 条跑道，切镜头不变
+      this.leader = null;
       this.lanes = this._createEmptyLanes();
       this.queue = [];
-      this.leaderId = null;
       this.lapProgressFloat = 0;
       this.completedLaps = 0;
       this.lapBannerText = '';
@@ -802,6 +830,7 @@ body {
         rose: (user, count) => this._handleChangeGender(user, count),
         lollipop: (user, count) => this._handleChangeAvatar(user, count),
         firework: (user, count) => this._handleCutInLine(user, count),
+        sunglasses: (user, count) => this._handleTakeLead(user, count),
       };
 
       this.eventBus.on('interaction', (payload) => this.handleInteraction(payload));
@@ -809,14 +838,9 @@ body {
 
     // 外部事件入口边界：做必要校验，内部方法遵守契约直接执行
     handleInteraction(payload) {
-      if (!payload || payload.type !== 'gift' || !payload.user || !payload.user.id) {
+      if (!payload || !payload.user || !payload.user.id) {
         return;
       }
-      const giftMeta = this.config.gifts[payload.giftId];
-      const handler = this.giftHandlers[payload.giftId];
-      if (!giftMeta || !handler) return;
-
-      const count = Math.max(1, Number(payload.count) || 1);
       const user = {
         id: String(payload.user.id),
         nickname: String(payload.user.nickname || '热心观众').slice(0, 12),
@@ -824,10 +848,30 @@ body {
         level: Number(payload.user.level) || 1,
       };
 
+      if (payload.type === 'comment') {
+        const content = String(payload.content || '').trim();
+        if (!content) return;
+        this.advanceClock();
+        const logText = this._handleComment(user, content);
+        if (logText) {
+          this.eventBus.emit('state:changed', {
+            snapshot: this.getSnapshot(),
+            logText,
+          });
+        }
+        return;
+      }
+
+      if (payload.type !== 'gift') return;
+      const giftMeta = this.config.gifts[payload.giftId];
+      const handler = this.giftHandlers[payload.giftId];
+      if (!giftMeta || !handler) return;
+
+      const count = Math.max(1, Number(payload.count) || 1);
+
       // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
       this.advanceClock();
       const logText = handler(user, count, giftMeta);
-      this._recalcLeader();
 
       this.eventBus.emit('state:changed', {
         snapshot: this.getSnapshot(),
@@ -839,9 +883,9 @@ body {
       return Array.from({ length: this.config.gameplay.lanes }, () => []);
     }
 
-    // 按行交错扁平化（各道排头在前），供 HUD、模拟面板与跨轮保留复用
+    // 领跑在前，其余按行交错扁平化，供 HUD 与模拟面板复用
     get runners() {
-      const list = [];
+      const list = this.leader ? [this.leader] : [];
       const maxLen = Math.max(0, ...this.lanes.map((l) => l.length));
       for (let pos = 0; pos < maxLen; pos++) {
         for (const lane of this.lanes) {
@@ -852,7 +896,7 @@ body {
     }
 
     _runnerCount() {
-      let total = 0;
+      let total = this.leader ? 1 : 0;
       for (const lane of this.lanes) total += lane.length;
       return total;
     }
@@ -889,7 +933,8 @@ body {
       let remaining = dtSec;
       while (remaining > 0) {
         let step = remaining;
-        if (this.queue.length) {
+        if (this.queue.length || this.leader) {
+          if (this.leader) step = Math.min(step, this.leader.remainingSec);
           for (const lane of this.lanes) {
             for (const r of lane) step = Math.min(step, r.remainingSec);
           }
@@ -916,25 +961,60 @@ body {
       }
     }
 
+    _tickParticipant(r, dtSec) {
+      r.remainingSec -= dtSec;
+      if (r.bubbleTimer > 0) {
+        r.bubbleTimer = Math.max(0, r.bubbleTimer - dtSec);
+        if (r.bubbleTimer === 0) r.bubbleText = '';
+      }
+      if (r.highlightTimer > 0) {
+        r.highlightTimer = Math.max(0, r.highlightTimer - dtSec);
+      }
+      if (r.jumpTimer > 0) {
+        r.jumpTimer = Math.max(0, r.jumpTimer - dtSec);
+      }
+    }
+
+    _promoteNextLeader() {
+      // 领跑空缺时，优先从跑道排头顺位补上，再看排队
+      for (const lane of this.lanes) {
+        if (lane.length > 0) {
+          this.leader = lane.shift();
+          this._feedback(this.leader, '顺位接任领跑!');
+          return this.leader;
+        }
+      }
+      if (this.queue.length > 0) {
+        this.leader = this.queue.shift();
+        this._feedback(this.leader, '排队接任领跑!');
+        return this.leader;
+      }
+      return null;
+    }
+
     _advanceRunners(dtSec) {
       // 更新角色倒计时、气泡与高亮，清理到点下场的角色
       const exited = [];
+      if (this.leader) {
+        this._tickParticipant(this.leader, dtSec);
+        if (this.leader.remainingSec <= 0) {
+          exited.push(this.leader);
+          this.leader = null;
+        }
+      }
       for (const lane of this.lanes) {
         for (let i = lane.length - 1; i >= 0; i--) {
           const r = lane[i];
-          r.remainingSec -= dtSec;
-          if (r.bubbleTimer > 0) {
-            r.bubbleTimer = Math.max(0, r.bubbleTimer - dtSec);
-            if (r.bubbleTimer === 0) r.bubbleText = '';
-          }
-          if (r.highlightTimer > 0) {
-            r.highlightTimer = Math.max(0, r.highlightTimer - dtSec);
-          }
+          this._tickParticipant(r, dtSec);
           if (r.remainingSec <= 0) {
             lane.splice(i, 1);
             exited.push(r);
           }
         }
+      }
+
+      if (!this.leader) {
+        this._promoteNextLeader();
       }
 
       // 有空位时，从排队头部依次补位上场
@@ -948,7 +1028,6 @@ body {
       }
 
       if (exited.length > 0 || promoted.length > 0) {
-        this._recalcLeader();
         const exitNames = exited.slice(0, 3).map((r) => r.nickname).join('、');
         const exitSummary = exited.length > 3 ? `${exitNames} 等 ${exited.length} 人` : exitNames;
         let logText = `${exitSummary} 时限已到下场`;
@@ -973,9 +1052,9 @@ body {
 
     reset() {
       this.lastTickMs = performance.now();
+      this.leader = null;
       this.lanes = this._createEmptyLanes();
       this.queue = [];
-      this.leaderId = null;
       this.lapProgressFloat = 0;
       this.completedLaps = 0;
       this.lapBannerText = '';
@@ -988,7 +1067,6 @@ body {
 
     getSnapshot() {
       const runners = this.runners;
-      const leader = runners.find((r) => r.id === this.leaderId) || null;
       let nextExitSec = null;
       for (const r of runners) {
         if (nextExitSec === null || r.remainingSec < nextExitSec) {
@@ -1007,7 +1085,7 @@ body {
         lapProgressFloat: this.lapProgressFloat,
         lapBannerText: this.lapBannerText,
         lapBannerTimer: this.lapBannerTimer,
-        leader,
+        leader: this.leader,
       };
     }
 
@@ -1024,6 +1102,7 @@ body {
         lastActiveAt: Date.now(),
         phaseOffset: Math.random() * Math.PI * 2,
         highlightTimer: 0,
+        jumpTimer: 0,
         bubbleGift: null,
         bubbleText: '',
         bubbleTimer: 0,
@@ -1031,10 +1110,13 @@ body {
     }
 
     _findRunnerPos(userId) {
+      if (this.leader && this.leader.id === userId) {
+        return { laneIdx: -1, pos: -1, runner: this.leader, isLeader: true };
+      }
       for (let laneIdx = 0; laneIdx < this.lanes.length; laneIdx++) {
         const pos = this.lanes[laneIdx].findIndex((r) => r.id === userId);
         if (pos >= 0) {
-          return { laneIdx, pos, runner: this.lanes[laneIdx][pos] };
+          return { laneIdx, pos, runner: this.lanes[laneIdx][pos], isLeader: false };
         }
       }
       return null;
@@ -1062,7 +1144,11 @@ body {
         const r = existing.runner;
         r.score += scoreDelta;
         r.lastActiveAt = Date.now();
-        return { participant: r, location: 'runner', laneIdx: existing.laneIdx };
+        return {
+          participant: r,
+          location: existing.isLeader ? 'leader' : 'runner',
+          laneIdx: existing.laneIdx,
+        };
       }
 
       const qIdx = this._findInQueue(user.id);
@@ -1074,6 +1160,12 @@ body {
 
       const fresh = this._createParticipant(user, scoreDelta, durationSec);
 
+      // 首位入场者默认担任领跑
+      if (!this.leader) {
+        this.leader = fresh;
+        return { participant: fresh, location: 'leader', laneIdx: -1 };
+      }
+
       if (this._runnerCount() < this.config.gameplay.maxRunners) {
         const laneIdx = this._pickShortestLane();
         this.lanes[laneIdx].push(fresh);
@@ -1082,6 +1174,41 @@ body {
 
       this.queue.push(fresh);
       return { participant: fresh, location: 'queue' };
+    }
+
+    _handleComment(user, content) {
+      // 免费弹幕口令：「找我」定位高亮；「跳/加油」原地起跳（未上场观众也能随机触发一只小动物跳起来）
+      if (content.includes('找我')) {
+        const runner = this._findRunner(user.id);
+        if (runner) {
+          runner.lastActiveAt = Date.now();
+          this._feedback(runner, '我在这里!');
+          runner.highlightTimer = 4.5;
+          runner.jumpTimer = 0.75;
+          return `${user.nickname} 发「找我」点亮了自己的小动物`;
+        }
+        const qIdx = this._findInQueue(user.id);
+        if (qIdx >= 0) {
+          return `${user.nickname} 发「找我」（当前排队第 ${qIdx + 1} 位）`;
+        }
+        return `${user.nickname} 发「找我」（尚未上场，送小心心即可加入）`;
+      }
+
+      if (content.includes('跳') || content.includes('加油')) {
+        const self = this._findRunner(user.id);
+        const target = self || (this.runners.length > 0
+          ? this.runners[Math.floor(Math.random() * this.runners.length)]
+          : null);
+        if (!target) return '';
+        target.lastActiveAt = Date.now();
+        target.jumpTimer = 0.75;
+        this._feedback(target, content.includes('加油') ? '一起冲呀!' : '跳起来咯!');
+        return self
+          ? `${user.nickname} 发「${content}」开心跳了起来`
+          : `${user.nickname} 发「${content}」，${target.nickname} 响应跳了起来`;
+      }
+
+      return '';
     }
 
     _handleJoinOrCheer(user, count) {
@@ -1104,7 +1231,10 @@ body {
         return `${user.nickname} 送出小心心×${count}（排队中），上场时长累计 ${Math.ceil(queued.remainingSec)}秒`;
       }
       const { participant, location, laneIdx } = this._ensureJoined(user, score, addSec);
-      this._feedback(participant, `上场${addSec}秒!`, 'heart');
+      this._feedback(participant, location === 'leader' ? `首任领跑${addSec}秒!` : `上场${addSec}秒!`, 'heart');
+      if (location === 'leader') {
+        return `${user.nickname} 送出小心心，成为领跑（${addSec}秒）`;
+      }
       return location === 'runner'
         ? `${user.nickname} 送出小心心，加入第 ${laneIdx + 1} 队（${addSec}秒）`
         : `${user.nickname} 送出小心心，已加入排队（上场 ${addSec}秒）`;
@@ -1134,13 +1264,18 @@ body {
       const score = this.config.gifts.firework.score * count;
       const found = this._findRunnerPos(user.id);
 
-      // 已在跑道：只在本跑道内和紧挨着的前一个人互换，最多插到本队第 1 位
+      // 已在跑道或领跑位
       if (found) {
-        const { laneIdx, pos, runner } = found;
-        const lane = this.lanes[laneIdx];
+        const { laneIdx, pos, runner, isLeader } = found;
         runner.score += score;
         runner.lastActiveAt = Date.now();
 
+        if (isLeader) {
+          this._feedback(runner, '我已经是领跑啦!');
+          return `${user.nickname} 送出礼花，稳居最前方领跑位`;
+        }
+
+        const lane = this.lanes[laneIdx];
         if (pos === 0) {
           this._feedback(runner, '已经是本队排头啦!');
           return `${user.nickname} 送出礼花，稳坐第 ${laneIdx + 1} 队排头第 1 位`;
@@ -1185,6 +1320,10 @@ body {
 
       // 未在场的新观众直接送礼花：先加入最短跑道（或排队），若本队前面有人则立刻插前 1 人
       const { participant, location, laneIdx } = this._ensureJoined(user, score);
+      if (location === 'leader') {
+        this._feedback(participant, '首任领跑!', 'firework');
+        return `${user.nickname} 送出礼花，成为领跑！`;
+      }
       if (location === 'runner') {
         const lane = this.lanes[laneIdx];
         if (lane.length >= 2) {
@@ -1208,20 +1347,59 @@ body {
       return `${user.nickname} 送出礼花，加入跑操！`;
     }
 
-    _recalcLeader() {
-      const runners = this.runners;
-      if (runners.length === 0) {
-        this.leaderId = null;
-        return;
+    // 墨镜：直接替换当前领跑站上最前方领跑位，原领跑退回跑道排头继续跑
+    _handleTakeLead(user, count) {
+      const score = this.config.gifts.sunglasses.score * count;
+      const found = this._findRunnerPos(user.id);
+
+      if (found && found.isLeader) {
+        found.runner.score += score;
+        found.runner.lastActiveAt = Date.now();
+        this._feedback(found.runner, '稳坐领跑位!', 'sunglasses');
+        return `${user.nickname} 送出墨镜，继续稳坐领跑位！`;
       }
-      // 同分时保持现任领队不变，只有总分严格超越才更换领队
-      let best = runners.find((r) => r.id === this.leaderId) || runners[0];
-      for (const r of runners) {
-        if (r.score > best.score) {
-          best = r;
+
+      if (found) {
+        const challenger = this.lanes[found.laneIdx].splice(found.pos, 1)[0];
+        challenger.score += score;
+        challenger.lastActiveAt = Date.now();
+        const oldLeader = this.leader;
+        if (oldLeader) {
+          this.lanes[found.laneIdx].unshift(oldLeader);
+        }
+        this.leader = challenger;
+        this._feedback(challenger, '接管领跑!', 'sunglasses');
+        return oldLeader
+          ? `${user.nickname} 送出墨镜，替换 ${oldLeader.nickname} 成为新领跑！`
+          : `${user.nickname} 送出墨镜，站上领跑位！`;
+      }
+
+      let challenger;
+      const qIdx = this._findInQueue(user.id);
+      if (qIdx >= 0) {
+        challenger = this.queue.splice(qIdx, 1)[0];
+        challenger.score += score;
+        challenger.lastActiveAt = Date.now();
+      } else {
+        challenger = this._createParticipant(user, score);
+      }
+
+      const oldLeader = this.leader;
+      this.leader = challenger;
+      if (oldLeader) {
+        const laneIdx = this._pickShortestLane();
+        this.lanes[laneIdx].unshift(oldLeader);
+        // 若超过满员上限，把最长跑道末尾一人退回排队首位
+        if (this._runnerCount() > this.config.gameplay.maxRunners) {
+          const dropLane = this._pickLongestLane();
+          const dropped = this.lanes[dropLane].pop();
+          if (dropped) this.queue.unshift(dropped);
         }
       }
-      this.leaderId = best.id;
+      this._feedback(challenger, '空降领跑!', 'sunglasses');
+      return oldLeader
+        ? `${user.nickname} 送出墨镜，空降替换 ${oldLeader.nickname} 成为新领跑！`
+        : `${user.nickname} 送出墨镜，成为领跑！`;
     }
   }
 
@@ -1278,7 +1456,8 @@ body {
     const burst = runner.bubbleTimer > 0 ? Math.max(0, 1 - age / 0.5) : 0;
     const cycle = elapsed * 11 + runner.phaseOffset * 0.08;
     const swing = Math.sin(cycle);
-    const bounce = swing * swing * 6;
+    const jumpArc = runner.jumpTimer > 0 ? Math.sin(Math.min(1, runner.jumpTimer / 0.75) * Math.PI) * 30 : 0;
+    const bounce = swing * swing * 6 + jumpArc;
 
     ctx.save();
     ctx.translate(x, y);
@@ -1320,8 +1499,47 @@ body {
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 34, 32 - bounce * 0.5, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 34, Math.max(14, 32 - bounce * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // 领跑专属金色滑板与轻尾迹（仅表现层，不改变队伍排位）
+    if (leader) {
+      ctx.save();
+      if (facing === 1) ctx.scale(-1, 1);
+      ctx.translate(0, -jumpArc * 0.5);
+      // 滑板尾迹
+      ctx.strokeStyle = 'rgba(255, 227, 138, 0.75)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(32, 26);
+      ctx.lineTo(48 + Math.sin(elapsed * 14) * 5, 26);
+      ctx.moveTo(28, 32);
+      ctx.lineTo(40 + Math.cos(elapsed * 14) * 4, 32);
+      ctx.stroke();
+      // 滑板轮子
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(-16, 33, 5.5, 0, Math.PI * 2);
+      ctx.arc(16, 33, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFD166';
+      ctx.beginPath();
+      ctx.arc(-16, 33, 2.2, 0, Math.PI * 2);
+      ctx.arc(16, 33, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // 滑板板面
+      roundRect(ctx, -32, 22, 64, 10, 5);
+      ctx.fillStyle = '#FF9F43';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      roundRect(ctx, -20, 24.5, 40, 4, 2);
+      ctx.fillStyle = '#FFE89E';
+      ctx.fill();
+      ctx.restore();
+    }
 
     ctx.save();
     if (burst > 0) {
@@ -1559,69 +1777,95 @@ body {
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   }
 
-  // 先按纵深画角色，再按领队、近期互动、普通观众的顺序分配文字空间。
+  // 全员名牌常驻显示（不因碰脸隐藏闪烁）；按普通 -> 高亮 -> 领队分层置顶，气泡限制并发并防重叠。
   function drawTeam(ctx, items, config, elapsed, base, { compact, panel }) {
-    const occupied = panel ? [panel] : [];
     const width = config.stage.width;
     for (const it of items) {
-      const { x, y, highlighted } = it;
-      const scale = highlighted ? base * 1.12 : base;
-      it.scale = scale;
+      const { highlighted } = it;
+      it.scale = highlighted ? base * 1.12 : base;
       drawCharacter(ctx, it, config, elapsed);
-      // 直道行距固定，只有弯道需要额外避让其他角色的脸。
-      if (panel) occupied.push({
-        left: x - 30 * scale, right: x + 30 * scale,
-        top: y - 57 * scale, bottom: y + 3 * scale,
-      });
     }
 
-    function reserve(x, top, w, h) {
-      const left = Math.max(4, Math.min(width - w - 4, Math.round(x - w / 2)));
-      const box = { left, top, right: left + w, bottom: top + h };
-      if (occupied.some((other) => overlaps(box, other))) return null;
-      occupied.push(box);
-      return box;
-    }
+    // 普通名牌先画，高亮与领队后画置顶；高优先级名牌先占位，普通名牌重叠时原地缩成两字短牌避免跳动
+    const ordered = items.slice().sort(
+      (a, b) => a.leader - b.leader || a.highlighted - b.highlighted || a.y - b.y
+    );
+    const bubbleBoxes = panel ? [panel] : [];
+    const platePos = new Map();
+    const occupied = [];
+    const placements = [];
 
-    items.sort((a, b) => b.leader - a.leader || b.r.highlightTimer - a.r.highlightTimer
-      || b.r.lastActiveAt - a.r.lastActiveAt);
-    let bubbles = 0;
-    for (const it of items) {
-      const { x, y, r, scale, minTop = 464 } = it;
+    // 先由高优先级到低优先级定版型，再按从底到顶顺序绘制
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const it = ordered[i];
+      const { x, y, r, scale } = it;
       if (x < 0 || x > width) continue;
-      const plate = getNameplate(r, it, compact);
-      const top = Math.round(y - 62 * scale) - plate.height;
-      if (top < minTop) continue;
-      const box = reserve(x, top, plate.width, plate.height);
-      if (!box) continue;
-      ctx.drawImage(plate, box.left, box.top);
+      let plate = getNameplate(r, it, compact, false);
+      let left = Math.max(4, Math.min(width - plate.width - 4, Math.round(x - plate.width / 2)));
+      let top = Math.max(464, Math.round(y - (compact && !it.highlighted ? 49 : 62) * scale) - plate.height);
+      let box = { left, top, right: left + plate.width, bottom: top + plate.height };
 
-      if (bubbles >= 3 || !r.bubbleText || box.top - 38 < 464) continue;
+      if (compact && !it.leader && !it.highlighted && occupied.some((other) => overlaps(box, other))) {
+        plate = getNameplate(r, it, compact, true);
+        left = Math.max(4, Math.min(width - plate.width - 4, Math.round(x - plate.width / 2)));
+        top = Math.max(464, Math.round(y - 49 * scale) - plate.height);
+        box = { left, top, right: left + plate.width, bottom: top + plate.height };
+      }
+      occupied.push(box);
+      placements.push({ it, plate, left, top });
+    }
+
+    for (let i = placements.length - 1; i >= 0; i--) {
+      const { it, plate, left, top } = placements[i];
+      ctx.drawImage(plate, left, top);
+      platePos.set(it.r.id, { left, top });
+    }
+
+    // 临时气泡按领队与近期互动优先，最多同屏 3 个且互相避让
+    const bubbleCandidates = items.slice().sort(
+      (a, b) => b.leader - a.leader || b.r.highlightTimer - a.r.highlightTimer
+        || b.r.lastActiveAt - a.r.lastActiveAt
+    );
+    let bubbles = 0;
+    for (const it of bubbleCandidates) {
+      const { x, r } = it;
+      if (bubbles >= 3 || !r.bubbleText || r.bubbleTimer <= 0) continue;
+      const pos = platePos.get(r.id);
+      if (!pos || pos.top - 38 < 464) continue;
+
       ctx.save();
       ctx.font = `700 18px ${FONT}`;
       const text = r.bubbleGift ? config.gifts[r.bubbleGift].icon + ' ' + r.bubbleText : r.bubbleText;
       const bubbleW = Math.ceil(ctx.measureText(text).width) + 26;
-      const bubble = reserve(x, box.top - 38, bubbleW, 34);
-      if (bubble) {
+      const left = Math.max(4, Math.min(width - bubbleW - 4, Math.round(x - bubbleW / 2)));
+      const box = { left, top: pos.top - 38, right: left + bubbleW, bottom: pos.top - 4 };
+      if (!bubbleBoxes.some((other) => overlaps(box, other))) {
+        bubbleBoxes.push(box);
         ctx.globalAlpha = Math.min(1, r.bubbleTimer / 0.3);
-        drawBubble(ctx, bubble.left + bubbleW / 2, bubble.top + 17, text, bubbleW);
+        drawBubble(ctx, box.left + bubbleW / 2, box.top + 17, text, bubbleW);
         bubbles++;
       }
       ctx.restore();
     }
   }
 
-  function getNameplate(runner, { leader, highlighted }, compact) {
+  function getNameplate(runner, { leader, highlighted }, compact, tight) {
     const full = leader || highlighted || !compact;
-    // 每人只留当前样式，观众离场后随角色对象回收。
-    let plate = nameplateCache.get(runner);
-    if (!plate || plate.full !== full || plate.leader !== leader || plate.highlighted !== highlighted) {
-      const canvas = plate ? plate.canvas : document.createElement('canvas');
-      paintNameplate(canvas, runner, full, leader, highlighted);
-      plate = { canvas, full, leader, highlighted };
-      nameplateCache.set(runner, plate);
+    const isTight = !full && Boolean(tight);
+    // 按样式键缓存（如正常三字与拥挤两字），避免过弯临界点反复重绘；观众离场随对象回收。
+    let plates = nameplateCache.get(runner);
+    if (!plates) {
+      plates = new Map();
+      nameplateCache.set(runner, plates);
     }
-    return plate.canvas;
+    const key = `${full ? 1 : 0}:${leader ? 1 : 0}:${highlighted ? 1 : 0}:${isTight ? 1 : 0}:${runner.level}`;
+    let canvas = plates.get(key);
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      paintNameplate(canvas, runner, full, leader, highlighted, isTight);
+      plates.set(key, canvas);
+    }
+    return canvas;
   }
 
   function shortLabel(text, maxChars) {
@@ -1629,21 +1873,26 @@ body {
     return chars.length > maxChars ? chars.slice(0, maxChars).join('') + '…' : text;
   }
 
-  function paintNameplate(canvas, runner, full, leader, highlighted) {
+  function paintNameplate(canvas, runner, full, leader, highlighted, tight) {
     const ctx = canvas.getContext('2d');
-    const label = shortLabel(runner.nickname, full ? 6 : 3);
+    // 全景普通名牌默认取前三字；拥挤重叠时原地缩成两字，保持位置稳定。
+    const label = full
+      ? shortLabel(runner.nickname, 6)
+      : Array.from(runner.nickname).slice(0, tight ? 2 : 3).join('');
 
-    const fontSize = full ? 21 : 17;
-    const pillH = full ? 28 : 22;
+    const fontSize = full ? 22 : 19;
+    const pillH = full ? 30 : 25;
     ctx.font = `700 ${fontSize}px ${FONT}`;
-    const pillW = ctx.measureText(label).width + (full ? 36 : 16);
-    canvas.width = Math.ceil(Math.max(pillW, leader ? 74 : 0)) + 6;
-    canvas.height = leader ? 64 : 36;
-    ctx.translate(canvas.width / 2, canvas.height - 18);
+    const textW = ctx.measureText(label).width;
+    const maxW = tight ? 42 : 62;
+    const pillW = full ? textW + 36 : Math.min(textW, maxW) + 12;
+    canvas.width = Math.ceil(Math.max(pillW, leader ? 76 : 0)) + 6;
+    canvas.height = leader ? 66 : (full ? 38 : 29);
+    ctx.translate(canvas.width / 2, canvas.height - (full ? 19 : 14.5));
     ctx.font = `700 ${fontSize}px ${FONT}`;
 
     roundRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 999);
-    ctx.fillStyle = leader || highlighted ? 'rgba(74, 52, 40, 0.9)' : 'rgba(64, 44, 32, 0.64)';
+    ctx.fillStyle = leader || highlighted ? 'rgba(74, 52, 40, 0.9)' : 'rgba(64, 44, 32, 0.84)';
     ctx.fill();
     if (leader || highlighted) {
       ctx.strokeStyle = leader ? '#FF7A59' : '#FFD166';
@@ -1669,7 +1918,7 @@ body {
     } else {
       ctx.fillStyle = CREAM;
       ctx.textAlign = 'center';
-      ctx.fillText(label, 0, 0.5);
+      ctx.fillText(label, 0, 0.5, pillW - 10);
     }
 
     if (leader) {
@@ -1997,21 +2246,17 @@ body {
       this.elapsed += dtSec;
       const { width } = this.config.stage;
       const ctx = this.ctx;
-      const longest = Math.max(1, ...snapshot.lanes.map((lane) => lane.length));
-      const span = Math.min(width - 2 * this.cfg.sideMargin, (longest - 1) * 220);
-      const step = span / Math.max(1, longest - 1);
       const lerp = Math.min(1, dtSec * 6.5);
-      // 人数变化时跑道和队伍共用同一个平滑移动的排头坐标。
-      const target = (width - span) / 2;
-      this.frontX = this.view.size ? this.frontX + (target - this.frontX) * lerp : target;
-      const worldDist = this.frontX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
+      // 固定近景：排头与领跑坐标恒定，不再随人数变化缩放抖动
+      const worldDist = this.cfg.leaderX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
 
       const shift = (Math.round(worldDist) + width) % background.width;
       ctx.drawImage(background, shift - background.width, 0);
       if (shift < width) ctx.drawImage(background, shift, 0);
       this._drawScenery(ctx, worldDist);
       this._drawTrack(ctx, worldDist);
-      this._drawRunners(ctx, snapshot, longest, step, lerp);
+      const hidden = this._drawRunners(ctx, snapshot, lerp);
+      this._drawHiddenHint(ctx, hidden);
       P.drawLapBanner(ctx, snapshot, width / 2, 494);
     }
 
@@ -2161,47 +2406,96 @@ body {
       ctx.restore();
     }
 
-    _drawRunners(ctx, snapshot, longest, step, lerp) {
+    _drawRunners(ctx, snapshot, lerp) {
       const { width } = this.config.stage;
-      const { trackTop, trackHeight } = this.cfg;
+      const { trackTop, trackHeight, leaderX, formationStartX, rightMargin, visibleCols } = this.cfg;
       const lanes = snapshot.lanes;
       const laneCount = lanes.length;
       if (!snapshot.runners.length) {
         this.view.clear();
-        return;
+        return 0;
       }
 
       const laneH = trackHeight / laneCount;
-      const base = Math.max(0.64, 1.12 - Math.max(0, longest - 4) * 0.045);
-      const leaderId = snapshot.leader ? snapshot.leader.id : null;
+      const step = (width - rightMargin - formationStartX) / Math.max(1, visibleCols - 1);
+      const base = 0.88;
 
       const seen = new Set();
       const items = [];
+      let hidden = 0;
+
+      // 4 条跑道（每道只显示前 visibleCols 排）
       for (let laneIdx = 0; laneIdx < laneCount; laneIdx++) {
         const lane = lanes[laneIdx];
+        if (lane.length > visibleCols) hidden += lane.length - visibleCols;
         const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
-        for (let pos = 0; pos < lane.length; pos++) {
+        const count = Math.min(lane.length, visibleCols);
+        for (let pos = 0; pos < count; pos++) {
           const r = lane[pos];
-          const from = this.view.get(r.id) ?? (pos === 0 ? 0 : width + 90 - this.frontX);
-          const offset = from + (pos * step - from) * lerp;
-          this.view.set(r.id, offset);
+          const tx = formationStartX + pos * step;
+          let v = this.view.get(r.id);
+          if (!v) {
+            v = { x: width + 90, y: ty };
+            this.view.set(r.id, v);
+          }
+          v.x += (tx - v.x) * lerp;
+          v.y += (ty - v.y) * lerp;
           seen.add(r.id);
 
-          const leader = r.id === leaderId;
           items.push({
-            r, x: this.frontX + offset, y: ty, leader, highlighted: leader || r.highlightTimer > 0,
+            r, x: v.x, y: v.y, leader: false, highlighted: r.highlightTimer > 0,
             minTop: laneIdx === 0 ? trackTop - laneH / 2 : ty - laneH + 8,
           });
         }
+      }
+
+      // 独立领跑位：位于 4 道正前方
+      if (snapshot.leader) {
+        const r = snapshot.leader;
+        const ty = trackTop + trackHeight / 2 + 24;
+        let v = this.view.get(r.id);
+        if (!v) {
+          v = { x: leaderX, y: ty };
+          this.view.set(r.id, v);
+        }
+        v.x += (leaderX - v.x) * lerp;
+        v.y += (ty - v.y) * lerp;
+        seen.add(r.id);
+
+        items.push({
+          r, x: v.x, y: v.y, leader: true, highlighted: true,
+          minTop: trackTop - laneH / 2,
+        });
       }
 
       for (const id of this.view.keys()) {
         if (!seen.has(id)) this.view.delete(id);
       }
 
+      items.sort((a, b) => a.y - b.y);
       P.drawTeam(ctx, items, this.config, this.elapsed, base, {
-        compact: longest > 1 && step < 160,
+        compact: true,
       });
+      return hidden;
+    }
+
+    _drawHiddenHint(ctx, hidden) {
+      if (hidden <= 0) return;
+      const { width } = this.config.stage;
+      const y = 576;
+      const text = `后方还有 ${hidden} 人在跑 · 送礼花插队入镜或切椭圆看全员`;
+
+      ctx.save();
+      ctx.font = `800 22px ${P.FONT}`;
+      const w = ctx.measureText(text).width + 44;
+      P.roundRect(ctx, width / 2 - w / 2, y - 22, w, 44, 999);
+      ctx.fillStyle = 'rgba(42, 58, 36, 0.74)';
+      ctx.fill();
+      ctx.fillStyle = P.CREAM;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, width / 2, y + 1);
+      ctx.restore();
     }
   }
 
@@ -2223,14 +2517,14 @@ body {
       this.config = config;
       this.cfg = config.oval;
       const { cx, cy } = this.cfg;
-      this.panel = { left: cx - 160, right: cx + 160, top: cy - 110, bottom: cy + 110 };
+      this.panel = { left: cx - 170, right: cx + 170, top: cy - 224, bottom: cy + 206 };
       this.elapsed = 0;
       this.view = new Map(); // runnerId -> { offset, lane } 仅用于平滑移动
       this.props = this._generateProps();
     }
 
-    get innerRadius() {
-      return this.cfg.outerRadius - this.cfg.trackWidth;
+    get innerCornerR() {
+      return this.cfg.cornerR - this.cfg.trackWidth;
     }
 
     get laneCount() {
@@ -2239,15 +2533,17 @@ body {
 
     _generateProps() {
       const { width, height } = this.config.stage;
-      const { cx, cy, outerRadius, straightLen } = this.cfg;
-      const halfS = straightLen / 2;
+      const { cx, cy, halfW, halfH, cornerR } = this.cfg;
+      const straightX = halfW - cornerR;
+      const straightY = halfH - cornerR;
       const rand = P.seededRandom(42);
       const items = [];
       for (let i = 0; i < 90; i++) {
-        const x = 30 + rand() * (width - 60);
-        const y = 480 + rand() * (height - 560);
-        const dy = Math.max(0, Math.abs(y - cy) - halfS);
-        if (Math.hypot(x - cx, dy) < outerRadius + 30) continue;
+        const x = 24 + rand() * (width - 48);
+        const y = 460 + rand() * (height - 490);
+        const dx = Math.max(0, Math.abs(x - cx) - straightX);
+        const dy = Math.max(0, Math.abs(y - cy) - straightY);
+        if (Math.hypot(dx, dy) < cornerR + 24) continue;
         items.push({
           x,
           y,
@@ -2276,35 +2572,58 @@ body {
       this._drawRunners(ctx, snapshot, dtSec);
     }
 
-    // 从左侧中点逆时针出发。半圈由两段半直道和一个半圆组成，后半圈中心对称。
+    // 带圆弧的矩形操场：从左侧直道中点逆时针出发，后半圈中心对称。
     _trackPoint(progress, lane) {
-      const { cx, cy, trackWidth, straightLen } = this.cfg;
+      const { cx, cy, halfW, halfH, cornerR, trackWidth } = this.cfg;
       const p = progress - Math.floor(progress);
       const side = p < 0.5 ? 1 : -1;
-      // 用中线确定整排的进度和角度，各道只改变半径。
-      const mid = this.innerRadius + trackWidth / 2;
-      const radius = this.innerRadius + (lane + 0.5) * trackWidth / this.laneCount;
-      const halfLap = straightLen + Math.PI * mid;
+      const dx = halfW - cornerR;
+      const dy = halfH - cornerR;
+      const rMid = this.innerCornerR + trackWidth / 2;
+      const r = this.innerCornerR + (lane + 0.5) * (trackWidth / this.laneCount);
+      const qArc = (Math.PI / 2) * rMid;
+      const halfLap = 2 * dy + 2 * dx + 2 * qArc;
       const d = (p % 0.5) * 2 * halfLap;
-      const halfS = straightLen / 2;
-      const angle = Math.max(0, Math.min(Math.PI, (d - halfS) / mid));
-      const straight = Math.min(d, halfS, halfLap - d);
-      return {
-        x: cx - side * radius * Math.cos(angle),
-        y: cy + side * (straight + radius * Math.sin(angle)),
-        facing: side,
-        heading: side * Math.PI / 2 - angle,
-      };
+
+      if (d < dy) {
+        return { x: cx - side * (dx + r), y: cy + side * d, facing: side, heading: (side * Math.PI) / 2 };
+      }
+      if (d < dy + qArc) {
+        const a = (d - dy) / rMid;
+        return {
+          x: cx - side * (dx + r * Math.cos(a)),
+          y: cy + side * (dy + r * Math.sin(a)),
+          facing: side,
+          heading: (side * Math.PI) / 2 - a,
+        };
+      }
+      if (d < dy + qArc + 2 * dx) {
+        const s = d - dy - qArc;
+        return {
+          x: cx + side * (-dx + s),
+          y: cy + side * (dy + r),
+          facing: side,
+          heading: side === 1 ? 0 : Math.PI,
+        };
+      }
+      if (d < dy + 2 * qArc + 2 * dx) {
+        const a = (d - dy - qArc - 2 * dx) / rMid;
+        return {
+          x: cx + side * (dx + r * Math.sin(a)),
+          y: cy + side * (dy + r * Math.cos(a)),
+          facing: side,
+          heading: (side === 1 ? 0 : Math.PI) - a,
+        };
+      }
+      const s = halfLap - d;
+      return { x: cx + side * (dx + r), y: cy + side * s, facing: side, heading: (-side * Math.PI) / 2 };
     }
 
-    _stadiumPath(ctx, radius, dy = 0) {
-      const { cx, cy, straightLen } = this.cfg;
-      const halfS = straightLen / 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy + dy - halfS, radius, Math.PI, 0, false);
-      ctx.lineTo(cx + radius, cy + dy + halfS);
-      ctx.arc(cx, cy + dy + halfS, radius, 0, Math.PI, false);
-      ctx.closePath();
+    _trackPath(ctx, inset, dy = 0) {
+      const { cx, cy, halfW, halfH, cornerR } = this.cfg;
+      const w = (halfW - inset) * 2;
+      const h = (halfH - inset) * 2;
+      P.roundRect(ctx, cx - w / 2, cy + dy - h / 2, w, h, Math.max(0, cornerR - inset));
     }
 
     _drawField(ctx) {
@@ -2316,6 +2635,49 @@ body {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
+      // 顶部轻校园天空氛围（位于抖音顶部状态栏附近，仅作视觉装饰，不放关键信息）
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 260);
+      skyGrad.addColorStop(0, '#BFEAFF');
+      skyGrad.addColorStop(0.75, '#DFF4E5');
+      skyGrad.addColorStop(1, 'rgba(181, 225, 122, 0)');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, 260);
+
+      // 柔和白云
+      ctx.fillStyle = 'rgba(255, 253, 247, 0.72)';
+      for (const [bx, by, br] of [[170, 108, 36], [210, 100, 44], [254, 110, 32], [835, 96, 34], [876, 88, 42], [918, 98, 30]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 顶部左右斜挂彩旗
+      const flagColors = ['#FF8B6A', '#FFD166', '#6EC6FF', '#8BD46E'];
+      for (const side of [-1, 1]) {
+        ctx.save();
+        const sx = side === -1 ? 0 : width;
+        const ex = side === -1 ? 330 : width - 330;
+        ctx.strokeStyle = 'rgba(74, 52, 40, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(sx, 148);
+        ctx.quadraticCurveTo(sx - side * 165, 120, ex, 40);
+        ctx.stroke();
+        for (let i = 0; i < 6; i++) {
+          const t = (i + 0.5) / 6;
+          const x = sx + (ex - sx) * t;
+          const y = 148 * (1 - t) * (1 - t) + 240 * (1 - t) * t + 40 * t * t;
+          ctx.fillStyle = flagColors[i % flagColors.length];
+          ctx.beginPath();
+          ctx.moveTo(x - 16, y);
+          ctx.lineTo(x + 16, y - 4 * side);
+          ctx.lineTo(x, y + 32);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       for (const p of this.props) {
         if (p.kind === 'tuft') {
           P.drawTuft(ctx, p.x, p.y, p.scale, p.tint);
@@ -2324,62 +2686,78 @@ body {
         }
       }
 
-      // 只放在椭圆四角的空地上，避开顶部 HUD
-      P.drawGrandstand(ctx, 125, 610, 0.55);
-      P.drawTree(ctx, 960, 580, 0.85);
-      P.drawPennants(ctx, 985, 660);
-      P.drawTree(ctx, 90, 1580, 0.9);
-      P.drawTree(ctx, 220, 1640, 0.7);
-      P.drawTree(ctx, 990, 1560, 0.85);
+      // 只放在操场四角的空地上，避开顶部 HUD 与加宽后的跑道
+      P.drawGrandstand(ctx, 102, 532, 0.46);
+      P.drawTree(ctx, 986, 526, 0.76);
+      P.drawPennants(ctx, 996, 600);
+      P.drawTree(ctx, 88, 1812, 0.78);
+      P.drawTree(ctx, 174, 1862, 0.6);
+      P.drawTree(ctx, 992, 1812, 0.76);
     }
 
     _drawTrack(ctx) {
-      const { cx, cy, outerRadius, trackWidth, straightLen } = this.cfg;
+      const { cx, cy, halfW, trackWidth } = this.cfg;
       const lanes = this.laneCount;
-      const inner = this.innerRadius;
-      const halfS = straightLen / 2;
       const laneW = trackWidth / lanes;
 
-      // 外圈投影
-      this._stadiumPath(ctx, outerRadius + 12, 10);
-      ctx.fillStyle = 'rgba(74, 52, 40, 0.14)';
+      // 外圈立体投影与浅色道牙边
+      this._trackPath(ctx, -14, 12);
+      ctx.fillStyle = 'rgba(74, 52, 40, 0.16)';
       ctx.fill();
 
-      // 跑道本体（外轮廓减内轮廓）
+      this._trackPath(ctx, -7, 0);
+      ctx.fillStyle = '#EFE9DC';
+      ctx.fill();
+
+      // 四条跑道由外到内微区分色，增强层次与道次辨识度
+      const laneColors = ['#DD634A', '#D3563D', '#DD634A', '#CF5138'];
       ctx.save();
-      const grad = ctx.createLinearGradient(0, cy - halfS - outerRadius, 0, cy + halfS + outerRadius);
-      grad.addColorStop(0, '#E2684F');
-      grad.addColorStop(0.5, '#D95B43');
-      grad.addColorStop(1, '#CC513A');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy - halfS, outerRadius, Math.PI, 0, false);
-      ctx.lineTo(cx + outerRadius, cy + halfS);
-      ctx.arc(cx, cy + halfS, outerRadius, 0, Math.PI, false);
-      ctx.closePath();
-      ctx.moveTo(cx + inner, cy - halfS);
-      ctx.arc(cx, cy - halfS, inner, 0, Math.PI, true);
-      ctx.lineTo(cx - inner, cy + halfS);
-      ctx.arc(cx, cy + halfS, inner, Math.PI, 0, true);
-      ctx.closePath();
-      ctx.fill('evenodd');
+      for (let i = 0; i < lanes; i++) {
+        this._trackPath(ctx, i * laneW);
+        ctx.fillStyle = laneColors[i % laneColors.length];
+        ctx.fill();
+      }
       ctx.restore();
 
-      // 内外白边 + 车道虚线
+      // 内圈浅色道牙边
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 253, 247, 0.9)';
-      ctx.lineWidth = 6;
-      this._stadiumPath(ctx, outerRadius - 4);
-      ctx.stroke();
-      this._stadiumPath(ctx, inner + 4);
+      this._trackPath(ctx, trackWidth - 2);
+      ctx.strokeStyle = 'rgba(74, 52, 40, 0.18)';
+      ctx.lineWidth = 10;
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255, 253, 247, 0.55)';
+      // 内外白边 + 车道虚线
+      ctx.strokeStyle = 'rgba(255, 253, 247, 0.92)';
+      ctx.lineWidth = 6;
+      this._trackPath(ctx, 4);
+      ctx.stroke();
+      this._trackPath(ctx, trackWidth - 4);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 253, 247, 0.58)';
       ctx.lineWidth = 3.5;
       ctx.setLineDash([26, 22]);
       for (let i = 1; i < lanes; i++) {
-        this._stadiumPath(ctx, inner + i * laneW);
+        this._trackPath(ctx, i * laneW);
         ctx.stroke();
+      }
+      ctx.restore();
+
+      // 右侧直道轻量方向箭头（逆时针向上）
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 253, 247, 0.34)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 0; i < lanes; i++) {
+        const ax = cx + halfW - (i + 0.5) * laneW;
+        for (const ay of [cy - 34, cy + 34]) {
+          ctx.beginPath();
+          ctx.moveTo(ax - 11, ay + 6);
+          ctx.lineTo(ax, ay - 6);
+          ctx.lineTo(ax + 11, ay + 6);
+          ctx.stroke();
+        }
       }
       ctx.restore();
 
@@ -2387,10 +2765,10 @@ body {
     }
 
     _drawStartLine(ctx) {
-      const { cx, cy, outerRadius, trackWidth } = this.cfg;
+      const { cx, cy, halfW, trackWidth } = this.cfg;
       const lanes = this.laneCount;
-      const inner = this.innerRadius;
-      const left = cx - outerRadius;
+      const innerHalfW = halfW - trackWidth;
+      const left = cx - halfW;
       const cellW = 20;
       const rowH = 14;
       const cols = Math.ceil(trackWidth / cellW);
@@ -2411,24 +2789,24 @@ body {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < lanes; i++) {
-        ctx.fillText(String(i + 1), cx - inner - (i + 0.5) * laneW, cy + 36);
+        ctx.fillText(String(i + 1), cx - innerHalfW - (i + 0.5) * laneW, cy + 36);
       }
       ctx.restore();
     }
 
     _drawInfield(ctx) {
-      const { cx, cy, straightLen } = this.cfg;
-      const inner = this.innerRadius;
-      const halfS = straightLen / 2;
+      const { cx, cy, halfW, halfH, trackWidth } = this.cfg;
+      const innerW = halfW - trackWidth;
+      const innerH = halfH - trackWidth;
 
       ctx.save();
-      this._stadiumPath(ctx, inner - 2);
+      this._trackPath(ctx, trackWidth + 2);
       ctx.clip();
-      const top = cy - halfS - inner;
-      const bottom = cy + halfS + inner;
+      const top = cy - innerH;
+      const bottom = cy + innerH;
       for (let y = top, i = 0; y < bottom; y += 52, i++) {
         ctx.fillStyle = i % 2 === 0 ? '#9ED160' : '#92C655';
-        ctx.fillRect(cx - inner, y, inner * 2, 52);
+        ctx.fillRect(cx - innerW, y, innerW * 2, 52);
       }
       ctx.strokeStyle = 'rgba(255, 253, 247, 0.5)';
       ctx.lineWidth = 4;
@@ -2442,35 +2820,93 @@ body {
       const { cx, cy } = this.cfg;
       const { leader, queue } = snapshot;
       const { left, right, top, bottom } = this.panel;
+      const w = right - left;
+      const h = bottom - top;
+
       ctx.save();
-      P.roundRect(ctx, left, top, right - left, bottom - top, 32);
-      ctx.fillStyle = 'rgba(255, 252, 244, 0.97)';
+      // 轻暖阴影
+      P.roundRect(ctx, left, top + 6, w, h, 30);
+      ctx.fillStyle = 'rgba(74, 52, 40, 0.14)';
+      ctx.fill();
+
+      P.roundRect(ctx, left, top, w, h, 30);
+      ctx.fillStyle = 'rgba(255, 252, 244, 0.96)';
       ctx.fill();
       ctx.strokeStyle = P.CREAM;
       ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.translate(cx, cy);
+
+      ctx.translate(cx, top);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      P.roundRect(ctx, -76, -96, 152, 40, 20);
+      // 1) 顶部免费弹幕互动轮播提示
+      const tips = [
+        '发「找我」点亮自己的小动物',
+        '发「跳一下」随机小动物起跳',
+        `送 💗 即可加入同跑 ${this.config.gameplay.heartDurationSec} 秒`,
+      ];
+      const tipText = snapshot.lapBannerText || tips[Math.floor(this.elapsed / 4) % tips.length];
+      P.roundRect(ctx, -w / 2 + 16, 16, w - 32, 48, 16);
+      ctx.fillStyle = '#EEF7E3';
+      ctx.fill();
+      ctx.strokeStyle = '#C9E4A8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#386224';
+      ctx.font = `800 20px ${P.FONT}`;
+      ctx.fillText(tipText, 0, 41, w - 52);
+
+      // 2) 中段：领队与排队状态
+      P.roundRect(ctx, -64, 78, 128, 34, 17);
       ctx.fillStyle = '#FFE3B5';
       ctx.fill();
       ctx.fillStyle = '#924021';
-      ctx.font = `800 24px ${P.FONT}`;
-      ctx.fillText('★ 领队', 0, -75);
+      ctx.font = `800 20px ${P.FONT}`;
+      ctx.fillText('★ 领队', 0, 96);
+
       ctx.fillStyle = P.INK;
-      ctx.font = `900 34px ${P.FONT}`;
+      ctx.font = `900 32px ${P.FONT}`;
       const name = leader
         ? this.config.avatars[leader.avatarIndex].emoji + ' ' + leader.nickname
         : '虚位以待';
-      ctx.fillText(P.shortLabel(name, 8), 0, -25, 280);
+      ctx.fillText(P.shortLabel(name, 8), 0, 140, w - 40);
+
       ctx.fillStyle = '#715647';
-      ctx.font = `700 24px ${P.FONT}`;
-      ctx.fillText(`排队等候 · ${queue.length} 人`, 0, 19);
-      ctx.font = `700 22px ${P.FONT}`;
-      const next = queue.length ? '下一位  ' + P.shortLabel(queue[0].nickname, 7) : '暂无排队';
-      ctx.fillText(snapshot.lapBannerText || next, 0, 66, 272);
+      ctx.font = `700 20px ${P.FONT}`;
+      if (queue.length) {
+        ctx.fillText(`排队 ${queue.length} 人 · 下一位 ${P.shortLabel(queue[0].nickname, 5)}`, 0, 178, w - 36);
+      } else {
+        ctx.fillText(leader ? '暂无排队 · 送 💗 立刻加入' : '发弹幕互动 · 送 💗 抢领跑', 0, 178, w - 36);
+      }
+
+      // 3) 下段：两列图文礼物玩法表
+      P.roundRect(ctx, -w / 2 + 16, 204, w - 32, 34, 12);
+      ctx.fillStyle = '#4A3428';
+      ctx.fill();
+      ctx.fillStyle = '#FFFDF7';
+      ctx.font = `800 19px ${P.FONT}`;
+      ctx.fillText('🐾 礼物玩法', 0, 222);
+
+      const gifts = Object.values(this.config.gifts);
+      ctx.textAlign = 'left';
+      for (let i = 0; i < gifts.length; i++) {
+        const g = gifts[i];
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const gx = -w / 2 + 24 + col * 150;
+        const gy = 266 + row * 54;
+        ctx.font = `700 26px ${P.FONT}`;
+        ctx.fillText(g.icon, gx, gy + 2);
+        ctx.fillStyle = P.INK;
+        ctx.font = `800 18px ${P.FONT}`;
+        ctx.fillText(g.name, gx + 34, gy - 8, 108);
+        ctx.fillStyle = '#B8432A';
+        ctx.font = `700 16px ${P.FONT}`;
+        const desc = g.id === 'heart' ? `${g.actionLabel}${this.config.gameplay.heartDurationSec}秒` : g.actionLabel;
+        ctx.fillText(desc, gx + 34, gy + 14, 108);
+      }
+
       ctx.restore();
     }
 
@@ -2483,11 +2919,10 @@ body {
       }
 
       const laneCount = lanes.length;
-      // 固定排距，队尾与排头之间留空。人数增减只改变队伍长度。
+      // 固定排距，领跑位于方阵正前方，队尾与领跑之间留空。
       const rowGap = 1 / (Math.ceil(this.config.gameplay.maxRunners / laneCount) + 1);
       const lerp = Math.min(1, dtSec * 6.5);
-      const base = Math.min(0.68, this.cfg.trackWidth / laneCount / 96);
-      const leaderId = snapshot.leader ? snapshot.leader.id : null;
+      const base = Math.min(0.78, this.cfg.trackWidth / laneCount / 96);
       const lap = snapshot.lapProgressFloat || 0;
 
       const seen = new Set();
@@ -2508,9 +2943,26 @@ body {
           seen.add(r.id);
 
           const pt = this._trackPoint(lap + v.offset, v.lane);
-          const leader = r.id === leaderId;
-          items.push({ r, ...pt, leader, highlighted: leader || r.highlightTimer > 0 });
+          items.push({ r, ...pt, leader: false, highlighted: r.highlightTimer > 0 });
         }
+      }
+
+      // 独立领跑位：在 4 道中线正前方领跑
+      if (snapshot.leader) {
+        const r = snapshot.leader;
+        const targetOffset = rowGap * 0.9;
+        const midLane = (laneCount - 1) / 2;
+        let v = this.view.get(r.id);
+        if (!v) {
+          v = { offset: targetOffset, lane: midLane };
+          this.view.set(r.id, v);
+        }
+        v.offset += (targetOffset - v.offset) * lerp;
+        v.lane += (midLane - v.lane) * lerp;
+        seen.add(r.id);
+
+        const pt = this._trackPoint(lap + v.offset, v.lane);
+        items.push({ r, ...pt, leader: true, highlighted: true });
       }
 
       for (const id of this.view.keys()) {
@@ -2561,6 +3013,8 @@ body {
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
         simGiftButtons: document.getElementById('simGiftButtons'),
+        btnCmdFindMe: document.getElementById('btnCmdFindMe'),
+        btnCmdJump: document.getElementById('btnCmdJump'),
         btnAddBatch: document.getElementById('btnAddBatch'),
         btnFillQueue: document.getElementById('btnFillQueue'),
         btnFastForward: document.getElementById('btnFastForward'),
@@ -2580,9 +3034,10 @@ body {
       });
 
       this.eventBus.on('camera:changed', (camera) => {
+        const cols = this.config.horizontal.visibleCols;
         this.els.btnCamera.textContent = camera === 'oval'
-          ? '镜头：椭圆操场 · 按 V 切换'
-          : '镜头：横向赛道 · 按 V 切换';
+          ? '镜头：椭圆全景（全员）· 按 V 切换'
+          : `镜头：横向近景（领跑 + 前 ${cols} 排）· 按 V 切换`;
       });
     }
 
@@ -2600,8 +3055,8 @@ body {
       const gifts = Object.values(this.config.gifts);
       this.els.simGiftButtons.innerHTML = gifts
         .map(
-          (g) => `
-          <button class="btn btn-gift" data-gift="${g.id}">
+          (g, idx) => `
+          <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
             <span class="gift-emoji">${g.icon}</span>
             <span>${g.name}</span>
             <span class="gift-desc">${g.actionLabel} (+${g.score}分)</span>
@@ -2623,6 +3078,14 @@ body {
       this.els.btnPickNew.addEventListener('click', () => {
         const fresh = this._createRandomUser();
         this.setCurrentSimUser(fresh.nickname);
+      });
+
+      this.els.btnCmdFindMe.addEventListener('click', () => {
+        this.emitComment('找我', this._resolveSimUser('comment'));
+      });
+
+      this.els.btnCmdJump.addEventListener('click', () => {
+        this.emitComment('跳一下', this._resolveSimUser('comment'));
       });
 
       this.els.btnAddBatch.addEventListener('click', () => {
@@ -2666,6 +3129,15 @@ body {
         type: 'gift',
         giftId,
         count,
+        user,
+        timestamp: Date.now(),
+      });
+    }
+
+    emitComment(content, user) {
+      this.eventBus.emit('interaction', {
+        type: 'comment',
+        content,
         user,
         timestamp: Date.now(),
       });

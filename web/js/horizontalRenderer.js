@@ -53,21 +53,17 @@
       this.elapsed += dtSec;
       const { width } = this.config.stage;
       const ctx = this.ctx;
-      const longest = Math.max(1, ...snapshot.lanes.map((lane) => lane.length));
-      const span = Math.min(width - 2 * this.cfg.sideMargin, (longest - 1) * 220);
-      const step = span / Math.max(1, longest - 1);
       const lerp = Math.min(1, dtSec * 6.5);
-      // 人数变化时跑道和队伍共用同一个平滑移动的排头坐标。
-      const target = (width - span) / 2;
-      this.frontX = this.view.size ? this.frontX + (target - this.frontX) * lerp : target;
-      const worldDist = this.frontX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
+      // 固定近景：排头与领跑坐标恒定，不再随人数变化缩放抖动
+      const worldDist = this.cfg.leaderX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
 
       const shift = (Math.round(worldDist) + width) % background.width;
       ctx.drawImage(background, shift - background.width, 0);
       if (shift < width) ctx.drawImage(background, shift, 0);
       this._drawScenery(ctx, worldDist);
       this._drawTrack(ctx, worldDist);
-      this._drawRunners(ctx, snapshot, longest, step, lerp);
+      const hidden = this._drawRunners(ctx, snapshot, lerp);
+      this._drawHiddenHint(ctx, hidden);
       P.drawLapBanner(ctx, snapshot, width / 2, 494);
     }
 
@@ -217,47 +213,96 @@
       ctx.restore();
     }
 
-    _drawRunners(ctx, snapshot, longest, step, lerp) {
+    _drawRunners(ctx, snapshot, lerp) {
       const { width } = this.config.stage;
-      const { trackTop, trackHeight } = this.cfg;
+      const { trackTop, trackHeight, leaderX, formationStartX, rightMargin, visibleCols } = this.cfg;
       const lanes = snapshot.lanes;
       const laneCount = lanes.length;
       if (!snapshot.runners.length) {
         this.view.clear();
-        return;
+        return 0;
       }
 
       const laneH = trackHeight / laneCount;
-      const base = Math.max(0.64, 1.12 - Math.max(0, longest - 4) * 0.045);
-      const leaderId = snapshot.leader ? snapshot.leader.id : null;
+      const step = (width - rightMargin - formationStartX) / Math.max(1, visibleCols - 1);
+      const base = 0.88;
 
       const seen = new Set();
       const items = [];
+      let hidden = 0;
+
+      // 4 条跑道（每道只显示前 visibleCols 排）
       for (let laneIdx = 0; laneIdx < laneCount; laneIdx++) {
         const lane = lanes[laneIdx];
+        if (lane.length > visibleCols) hidden += lane.length - visibleCols;
         const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
-        for (let pos = 0; pos < lane.length; pos++) {
+        const count = Math.min(lane.length, visibleCols);
+        for (let pos = 0; pos < count; pos++) {
           const r = lane[pos];
-          const from = this.view.get(r.id) ?? (pos === 0 ? 0 : width + 90 - this.frontX);
-          const offset = from + (pos * step - from) * lerp;
-          this.view.set(r.id, offset);
+          const tx = formationStartX + pos * step;
+          let v = this.view.get(r.id);
+          if (!v) {
+            v = { x: width + 90, y: ty };
+            this.view.set(r.id, v);
+          }
+          v.x += (tx - v.x) * lerp;
+          v.y += (ty - v.y) * lerp;
           seen.add(r.id);
 
-          const leader = r.id === leaderId;
           items.push({
-            r, x: this.frontX + offset, y: ty, leader, highlighted: leader || r.highlightTimer > 0,
+            r, x: v.x, y: v.y, leader: false, highlighted: r.highlightTimer > 0,
             minTop: laneIdx === 0 ? trackTop - laneH / 2 : ty - laneH + 8,
           });
         }
+      }
+
+      // 独立领跑位：位于 4 道正前方
+      if (snapshot.leader) {
+        const r = snapshot.leader;
+        const ty = trackTop + trackHeight / 2 + 24;
+        let v = this.view.get(r.id);
+        if (!v) {
+          v = { x: leaderX, y: ty };
+          this.view.set(r.id, v);
+        }
+        v.x += (leaderX - v.x) * lerp;
+        v.y += (ty - v.y) * lerp;
+        seen.add(r.id);
+
+        items.push({
+          r, x: v.x, y: v.y, leader: true, highlighted: true,
+          minTop: trackTop - laneH / 2,
+        });
       }
 
       for (const id of this.view.keys()) {
         if (!seen.has(id)) this.view.delete(id);
       }
 
+      items.sort((a, b) => a.y - b.y);
       P.drawTeam(ctx, items, this.config, this.elapsed, base, {
-        compact: longest > 1 && step < 160,
+        compact: true,
       });
+      return hidden;
+    }
+
+    _drawHiddenHint(ctx, hidden) {
+      if (hidden <= 0) return;
+      const { width } = this.config.stage;
+      const y = 576;
+      const text = `后方还有 ${hidden} 人在跑 · 送礼花插队入镜或切椭圆看全员`;
+
+      ctx.save();
+      ctx.font = `800 22px ${P.FONT}`;
+      const w = ctx.measureText(text).width + 44;
+      P.roundRect(ctx, width / 2 - w / 2, y - 22, w, 44, 999);
+      ctx.fillStyle = 'rgba(42, 58, 36, 0.74)';
+      ctx.fill();
+      ctx.fillStyle = P.CREAM;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, width / 2, y + 1);
+      ctx.restore();
     }
   }
 

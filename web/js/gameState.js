@@ -8,10 +8,10 @@
       this.config = config;
       this.eventBus = eventBus;
       this.lastTickMs = performance.now();
-      // 跑道结构归状态机统一维护：每条跑道独立成队，切镜头不变
+      // 跑道结构归状态机统一维护：1 名独立领跑 + 4 条跑道，切镜头不变
+      this.leader = null;
       this.lanes = this._createEmptyLanes();
       this.queue = [];
-      this.leaderId = null;
       this.lapProgressFloat = 0;
       this.completedLaps = 0;
       this.lapBannerText = '';
@@ -23,6 +23,7 @@
         rose: (user, count) => this._handleChangeGender(user, count),
         lollipop: (user, count) => this._handleChangeAvatar(user, count),
         firework: (user, count) => this._handleCutInLine(user, count),
+        sunglasses: (user, count) => this._handleTakeLead(user, count),
       };
 
       this.eventBus.on('interaction', (payload) => this.handleInteraction(payload));
@@ -30,14 +31,9 @@
 
     // 外部事件入口边界：做必要校验，内部方法遵守契约直接执行
     handleInteraction(payload) {
-      if (!payload || payload.type !== 'gift' || !payload.user || !payload.user.id) {
+      if (!payload || !payload.user || !payload.user.id) {
         return;
       }
-      const giftMeta = this.config.gifts[payload.giftId];
-      const handler = this.giftHandlers[payload.giftId];
-      if (!giftMeta || !handler) return;
-
-      const count = Math.max(1, Number(payload.count) || 1);
       const user = {
         id: String(payload.user.id),
         nickname: String(payload.user.nickname || '热心观众').slice(0, 12),
@@ -45,10 +41,30 @@
         level: Number(payload.user.level) || 1,
       };
 
+      if (payload.type === 'comment') {
+        const content = String(payload.content || '').trim();
+        if (!content) return;
+        this.advanceClock();
+        const logText = this._handleComment(user, content);
+        if (logText) {
+          this.eventBus.emit('state:changed', {
+            snapshot: this.getSnapshot(),
+            logText,
+          });
+        }
+        return;
+      }
+
+      if (payload.type !== 'gift') return;
+      const giftMeta = this.config.gifts[payload.giftId];
+      const handler = this.giftHandlers[payload.giftId];
+      if (!giftMeta || !handler) return;
+
+      const count = Math.max(1, Number(payload.count) || 1);
+
       // 先结算送礼前的时间，避免恢复页面后把后台时长扣到新观众身上。
       this.advanceClock();
       const logText = handler(user, count, giftMeta);
-      this._recalcLeader();
 
       this.eventBus.emit('state:changed', {
         snapshot: this.getSnapshot(),
@@ -60,9 +76,9 @@
       return Array.from({ length: this.config.gameplay.lanes }, () => []);
     }
 
-    // 按行交错扁平化（各道排头在前），供 HUD、模拟面板与跨轮保留复用
+    // 领跑在前，其余按行交错扁平化，供 HUD 与模拟面板复用
     get runners() {
-      const list = [];
+      const list = this.leader ? [this.leader] : [];
       const maxLen = Math.max(0, ...this.lanes.map((l) => l.length));
       for (let pos = 0; pos < maxLen; pos++) {
         for (const lane of this.lanes) {
@@ -73,7 +89,7 @@
     }
 
     _runnerCount() {
-      let total = 0;
+      let total = this.leader ? 1 : 0;
       for (const lane of this.lanes) total += lane.length;
       return total;
     }
@@ -110,7 +126,8 @@
       let remaining = dtSec;
       while (remaining > 0) {
         let step = remaining;
-        if (this.queue.length) {
+        if (this.queue.length || this.leader) {
+          if (this.leader) step = Math.min(step, this.leader.remainingSec);
           for (const lane of this.lanes) {
             for (const r of lane) step = Math.min(step, r.remainingSec);
           }
@@ -137,25 +154,60 @@
       }
     }
 
+    _tickParticipant(r, dtSec) {
+      r.remainingSec -= dtSec;
+      if (r.bubbleTimer > 0) {
+        r.bubbleTimer = Math.max(0, r.bubbleTimer - dtSec);
+        if (r.bubbleTimer === 0) r.bubbleText = '';
+      }
+      if (r.highlightTimer > 0) {
+        r.highlightTimer = Math.max(0, r.highlightTimer - dtSec);
+      }
+      if (r.jumpTimer > 0) {
+        r.jumpTimer = Math.max(0, r.jumpTimer - dtSec);
+      }
+    }
+
+    _promoteNextLeader() {
+      // 领跑空缺时，优先从跑道排头顺位补上，再看排队
+      for (const lane of this.lanes) {
+        if (lane.length > 0) {
+          this.leader = lane.shift();
+          this._feedback(this.leader, '顺位接任领跑!');
+          return this.leader;
+        }
+      }
+      if (this.queue.length > 0) {
+        this.leader = this.queue.shift();
+        this._feedback(this.leader, '排队接任领跑!');
+        return this.leader;
+      }
+      return null;
+    }
+
     _advanceRunners(dtSec) {
       // 更新角色倒计时、气泡与高亮，清理到点下场的角色
       const exited = [];
+      if (this.leader) {
+        this._tickParticipant(this.leader, dtSec);
+        if (this.leader.remainingSec <= 0) {
+          exited.push(this.leader);
+          this.leader = null;
+        }
+      }
       for (const lane of this.lanes) {
         for (let i = lane.length - 1; i >= 0; i--) {
           const r = lane[i];
-          r.remainingSec -= dtSec;
-          if (r.bubbleTimer > 0) {
-            r.bubbleTimer = Math.max(0, r.bubbleTimer - dtSec);
-            if (r.bubbleTimer === 0) r.bubbleText = '';
-          }
-          if (r.highlightTimer > 0) {
-            r.highlightTimer = Math.max(0, r.highlightTimer - dtSec);
-          }
+          this._tickParticipant(r, dtSec);
           if (r.remainingSec <= 0) {
             lane.splice(i, 1);
             exited.push(r);
           }
         }
+      }
+
+      if (!this.leader) {
+        this._promoteNextLeader();
       }
 
       // 有空位时，从排队头部依次补位上场
@@ -169,7 +221,6 @@
       }
 
       if (exited.length > 0 || promoted.length > 0) {
-        this._recalcLeader();
         const exitNames = exited.slice(0, 3).map((r) => r.nickname).join('、');
         const exitSummary = exited.length > 3 ? `${exitNames} 等 ${exited.length} 人` : exitNames;
         let logText = `${exitSummary} 时限已到下场`;
@@ -194,9 +245,9 @@
 
     reset() {
       this.lastTickMs = performance.now();
+      this.leader = null;
       this.lanes = this._createEmptyLanes();
       this.queue = [];
-      this.leaderId = null;
       this.lapProgressFloat = 0;
       this.completedLaps = 0;
       this.lapBannerText = '';
@@ -209,7 +260,6 @@
 
     getSnapshot() {
       const runners = this.runners;
-      const leader = runners.find((r) => r.id === this.leaderId) || null;
       let nextExitSec = null;
       for (const r of runners) {
         if (nextExitSec === null || r.remainingSec < nextExitSec) {
@@ -228,7 +278,7 @@
         lapProgressFloat: this.lapProgressFloat,
         lapBannerText: this.lapBannerText,
         lapBannerTimer: this.lapBannerTimer,
-        leader,
+        leader: this.leader,
       };
     }
 
@@ -245,6 +295,7 @@
         lastActiveAt: Date.now(),
         phaseOffset: Math.random() * Math.PI * 2,
         highlightTimer: 0,
+        jumpTimer: 0,
         bubbleGift: null,
         bubbleText: '',
         bubbleTimer: 0,
@@ -252,10 +303,13 @@
     }
 
     _findRunnerPos(userId) {
+      if (this.leader && this.leader.id === userId) {
+        return { laneIdx: -1, pos: -1, runner: this.leader, isLeader: true };
+      }
       for (let laneIdx = 0; laneIdx < this.lanes.length; laneIdx++) {
         const pos = this.lanes[laneIdx].findIndex((r) => r.id === userId);
         if (pos >= 0) {
-          return { laneIdx, pos, runner: this.lanes[laneIdx][pos] };
+          return { laneIdx, pos, runner: this.lanes[laneIdx][pos], isLeader: false };
         }
       }
       return null;
@@ -283,7 +337,11 @@
         const r = existing.runner;
         r.score += scoreDelta;
         r.lastActiveAt = Date.now();
-        return { participant: r, location: 'runner', laneIdx: existing.laneIdx };
+        return {
+          participant: r,
+          location: existing.isLeader ? 'leader' : 'runner',
+          laneIdx: existing.laneIdx,
+        };
       }
 
       const qIdx = this._findInQueue(user.id);
@@ -295,6 +353,12 @@
 
       const fresh = this._createParticipant(user, scoreDelta, durationSec);
 
+      // 首位入场者默认担任领跑
+      if (!this.leader) {
+        this.leader = fresh;
+        return { participant: fresh, location: 'leader', laneIdx: -1 };
+      }
+
       if (this._runnerCount() < this.config.gameplay.maxRunners) {
         const laneIdx = this._pickShortestLane();
         this.lanes[laneIdx].push(fresh);
@@ -303,6 +367,41 @@
 
       this.queue.push(fresh);
       return { participant: fresh, location: 'queue' };
+    }
+
+    _handleComment(user, content) {
+      // 免费弹幕口令：「找我」定位高亮；「跳/加油」原地起跳（未上场观众也能随机触发一只小动物跳起来）
+      if (content.includes('找我')) {
+        const runner = this._findRunner(user.id);
+        if (runner) {
+          runner.lastActiveAt = Date.now();
+          this._feedback(runner, '我在这里!');
+          runner.highlightTimer = 4.5;
+          runner.jumpTimer = 0.75;
+          return `${user.nickname} 发「找我」点亮了自己的小动物`;
+        }
+        const qIdx = this._findInQueue(user.id);
+        if (qIdx >= 0) {
+          return `${user.nickname} 发「找我」（当前排队第 ${qIdx + 1} 位）`;
+        }
+        return `${user.nickname} 发「找我」（尚未上场，送小心心即可加入）`;
+      }
+
+      if (content.includes('跳') || content.includes('加油')) {
+        const self = this._findRunner(user.id);
+        const target = self || (this.runners.length > 0
+          ? this.runners[Math.floor(Math.random() * this.runners.length)]
+          : null);
+        if (!target) return '';
+        target.lastActiveAt = Date.now();
+        target.jumpTimer = 0.75;
+        this._feedback(target, content.includes('加油') ? '一起冲呀!' : '跳起来咯!');
+        return self
+          ? `${user.nickname} 发「${content}」开心跳了起来`
+          : `${user.nickname} 发「${content}」，${target.nickname} 响应跳了起来`;
+      }
+
+      return '';
     }
 
     _handleJoinOrCheer(user, count) {
@@ -325,7 +424,10 @@
         return `${user.nickname} 送出小心心×${count}（排队中），上场时长累计 ${Math.ceil(queued.remainingSec)}秒`;
       }
       const { participant, location, laneIdx } = this._ensureJoined(user, score, addSec);
-      this._feedback(participant, `上场${addSec}秒!`, 'heart');
+      this._feedback(participant, location === 'leader' ? `首任领跑${addSec}秒!` : `上场${addSec}秒!`, 'heart');
+      if (location === 'leader') {
+        return `${user.nickname} 送出小心心，成为领跑（${addSec}秒）`;
+      }
       return location === 'runner'
         ? `${user.nickname} 送出小心心，加入第 ${laneIdx + 1} 队（${addSec}秒）`
         : `${user.nickname} 送出小心心，已加入排队（上场 ${addSec}秒）`;
@@ -355,13 +457,18 @@
       const score = this.config.gifts.firework.score * count;
       const found = this._findRunnerPos(user.id);
 
-      // 已在跑道：只在本跑道内和紧挨着的前一个人互换，最多插到本队第 1 位
+      // 已在跑道或领跑位
       if (found) {
-        const { laneIdx, pos, runner } = found;
-        const lane = this.lanes[laneIdx];
+        const { laneIdx, pos, runner, isLeader } = found;
         runner.score += score;
         runner.lastActiveAt = Date.now();
 
+        if (isLeader) {
+          this._feedback(runner, '我已经是领跑啦!');
+          return `${user.nickname} 送出礼花，稳居最前方领跑位`;
+        }
+
+        const lane = this.lanes[laneIdx];
         if (pos === 0) {
           this._feedback(runner, '已经是本队排头啦!');
           return `${user.nickname} 送出礼花，稳坐第 ${laneIdx + 1} 队排头第 1 位`;
@@ -406,6 +513,10 @@
 
       // 未在场的新观众直接送礼花：先加入最短跑道（或排队），若本队前面有人则立刻插前 1 人
       const { participant, location, laneIdx } = this._ensureJoined(user, score);
+      if (location === 'leader') {
+        this._feedback(participant, '首任领跑!', 'firework');
+        return `${user.nickname} 送出礼花，成为领跑！`;
+      }
       if (location === 'runner') {
         const lane = this.lanes[laneIdx];
         if (lane.length >= 2) {
@@ -429,20 +540,59 @@
       return `${user.nickname} 送出礼花，加入跑操！`;
     }
 
-    _recalcLeader() {
-      const runners = this.runners;
-      if (runners.length === 0) {
-        this.leaderId = null;
-        return;
+    // 墨镜：直接替换当前领跑站上最前方领跑位，原领跑退回跑道排头继续跑
+    _handleTakeLead(user, count) {
+      const score = this.config.gifts.sunglasses.score * count;
+      const found = this._findRunnerPos(user.id);
+
+      if (found && found.isLeader) {
+        found.runner.score += score;
+        found.runner.lastActiveAt = Date.now();
+        this._feedback(found.runner, '稳坐领跑位!', 'sunglasses');
+        return `${user.nickname} 送出墨镜，继续稳坐领跑位！`;
       }
-      // 同分时保持现任领队不变，只有总分严格超越才更换领队
-      let best = runners.find((r) => r.id === this.leaderId) || runners[0];
-      for (const r of runners) {
-        if (r.score > best.score) {
-          best = r;
+
+      if (found) {
+        const challenger = this.lanes[found.laneIdx].splice(found.pos, 1)[0];
+        challenger.score += score;
+        challenger.lastActiveAt = Date.now();
+        const oldLeader = this.leader;
+        if (oldLeader) {
+          this.lanes[found.laneIdx].unshift(oldLeader);
+        }
+        this.leader = challenger;
+        this._feedback(challenger, '接管领跑!', 'sunglasses');
+        return oldLeader
+          ? `${user.nickname} 送出墨镜，替换 ${oldLeader.nickname} 成为新领跑！`
+          : `${user.nickname} 送出墨镜，站上领跑位！`;
+      }
+
+      let challenger;
+      const qIdx = this._findInQueue(user.id);
+      if (qIdx >= 0) {
+        challenger = this.queue.splice(qIdx, 1)[0];
+        challenger.score += score;
+        challenger.lastActiveAt = Date.now();
+      } else {
+        challenger = this._createParticipant(user, score);
+      }
+
+      const oldLeader = this.leader;
+      this.leader = challenger;
+      if (oldLeader) {
+        const laneIdx = this._pickShortestLane();
+        this.lanes[laneIdx].unshift(oldLeader);
+        // 若超过满员上限，把最长跑道末尾一人退回排队首位
+        if (this._runnerCount() > this.config.gameplay.maxRunners) {
+          const dropLane = this._pickLongestLane();
+          const dropped = this.lanes[dropLane].pop();
+          if (dropped) this.queue.unshift(dropped);
         }
       }
-      this.leaderId = best.id;
+      this._feedback(challenger, '空降领跑!', 'sunglasses');
+      return oldLeader
+        ? `${user.nickname} 送出墨镜，空降替换 ${oldLeader.nickname} 成为新领跑！`
+        : `${user.nickname} 送出墨镜，成为领跑！`;
     }
   }
 

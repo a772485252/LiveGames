@@ -29,6 +29,8 @@
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
         simGiftButtons: document.getElementById('simGiftButtons'),
+        btnCmdFindMe: document.getElementById('btnCmdFindMe'),
+        btnCmdJump: document.getElementById('btnCmdJump'),
         btnAddBatch: document.getElementById('btnAddBatch'),
         btnFillQueue: document.getElementById('btnFillQueue'),
         btnFastForward: document.getElementById('btnFastForward'),
@@ -48,9 +50,10 @@
       });
 
       this.eventBus.on('camera:changed', (camera) => {
+        const cols = this.config.horizontal.visibleCols;
         this.els.btnCamera.textContent = camera === 'oval'
-          ? '镜头：椭圆操场 · 按 V 切换'
-          : '镜头：横向赛道 · 按 V 切换';
+          ? '镜头：椭圆全景（全员）· 按 V 切换'
+          : `镜头：横向近景（领跑 + 前 ${cols} 排）· 按 V 切换`;
       });
     }
 
@@ -68,8 +71,8 @@
       const gifts = Object.values(this.config.gifts);
       this.els.simGiftButtons.innerHTML = gifts
         .map(
-          (g) => `
-          <button class="btn btn-gift" data-gift="${g.id}">
+          (g, idx) => `
+          <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
             <span class="gift-emoji">${g.icon}</span>
             <span>${g.name}</span>
             <span class="gift-desc">${g.actionLabel} (+${g.score}分)</span>
@@ -91,6 +94,14 @@
       this.els.btnPickNew.addEventListener('click', () => {
         const fresh = this._createRandomUser();
         this.setCurrentSimUser(fresh.nickname);
+      });
+
+      this.els.btnCmdFindMe.addEventListener('click', () => {
+        this.emitComment('找我', this._resolveSimUser('comment'));
+      });
+
+      this.els.btnCmdJump.addEventListener('click', () => {
+        this.emitComment('跳一下', this._resolveSimUser('comment'));
       });
 
       this.els.btnAddBatch.addEventListener('click', () => {
@@ -134,6 +145,15 @@
         type: 'gift',
         giftId,
         count,
+        user,
+        timestamp: Date.now(),
+      });
+    }
+
+    emitComment(content, user) {
+      this.eventBus.emit('interaction', {
+        type: 'comment',
+        content,
         user,
         timestamp: Date.now(),
       });

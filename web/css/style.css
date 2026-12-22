@@ -88,6 +88,9 @@ body {
 .hud-top {
   top: 10%;
   flex-direction: column;
+  font-size: 3.2cqw;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 .status-card,
@@ -116,7 +119,7 @@ body {
 .activity-title,
 #runnerCount,
 #timerText {
-  font-size: clamp(4cqw, 13px, 4.7cqw);
+  font-size: 4.2cqw;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -132,8 +135,7 @@ body {
   color: #397530;
 }
 
-.timer-pill,
-.legend-item {
+.timer-pill {
   gap: 1cqw;
 }
 
@@ -166,8 +168,13 @@ body {
 }
 
 .gift-legend {
-  padding: 1cqw 3cqw;
+  padding: 1cqw 2cqw;
   border-radius: 999px;
+  font-size: 3.1cqw;
+}
+
+.legend-item {
+  gap: 0.55cqw;
 }
 
 .legend-item:first-child {
@@ -175,7 +182,9 @@ body {
 }
 
 .legend-icon {
-  font-size: 1.25em;
+  width: 4.2cqw;
+  text-align: center;
+  font-size: 3.7cqw;
   line-height: 1;
 }
 
@@ -452,10 +461,10 @@ body {
     overflow-y: auto;
   }
   .stage-wrapper {
-    /* 给控制台留出操作空间，短屏通过整页滚动查看后续内容。 */
+    /* 优先展示完整舞台，控制台随页面向下滚动。 */
     flex: none;
-    width: min(100%, max(280px, (100vh - 220px) * 9 / 16));
-    width: min(100%, max(280px, (100dvh - 220px) * 9 / 16));
+    width: min(100%, (100vh - 20px) * 9 / 16);
+    width: min(100%, (100dvh - 20px) * 9 / 16);
     height: auto;
   }
   .stage {

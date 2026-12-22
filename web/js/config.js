@@ -12,20 +12,24 @@
     camera: {
       default: 'horizontal',
     },
-    // 横向镜头：与椭圆共用同一套跑道与全员队列
+    // 横向镜头：固定近景（领跑位 + 4 道前 7 排），后排可送礼花插队入镜或切椭圆看全员
     horizontal: {
       trackTop: 680,
       trackHeight: 704,
-      sideMargin: 85,
+      leaderX: 112,
+      formationStartX: 242,
+      rightMargin: 84,
+      visibleCols: 7,
       lapLengthPx: 2400,
     },
-    // 椭圆镜头：全员逆时针绕圈
+    // 椭圆镜头：带圆弧的矩形操场，全员逆时针绕圈
     oval: {
       cx: 540,
-      cy: 1070,
-      outerRadius: 470,
-      trackWidth: 248,
-      straightLen: 120,
+      cy: 1160,
+      halfW: 512,
+      halfH: 660,
+      cornerR: 390,
+      trackWidth: 320,
     },
     gameplay: {
       lanes: 4,
@@ -66,6 +70,13 @@
         actionLabel: '插队',
         icon: '🎉',
         score: 10,
+      },
+      sunglasses: {
+        id: 'sunglasses',
+        name: '墨镜',
+        actionLabel: '抢领跑',
+        icon: '🕶️',
+        score: 20,
       },
     },
     // 素材配置表：Phase 1 使用内置矢量绘制；Phase 2 填入 spriteUrl 即可无缝替换图片
