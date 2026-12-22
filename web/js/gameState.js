@@ -435,9 +435,10 @@
       const total = this.config.avatars.length;
       participant.avatarIndex = (participant.avatarIndex + count % total) % total;
       const avatarName = this.config.avatars[participant.avatarIndex].name;
-      this._feedback(participant, `变身${avatarName}!`, 'lollipop');
+      this._feedback(participant, total === 1 ? '收到棒棒糖!' : `变身${avatarName}!`, 'lollipop');
       const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
-      return `${user.nickname} 送出棒棒糖×${count}，换形象为「${avatarName}」${where}`;
+      const change = total === 1 ? '' : `，换形象为「${avatarName}」`;
+      return `${user.nickname} 送出棒棒糖×${count}${change}${where}`;
     }
 
     _handleCutInLine({ user, participant, found, qIdx, joined }) {

@@ -7,10 +7,9 @@
   const INK = '#4A3428';
   const CREAM = '#FFFDF7';
   const FONT = '"PingFang SC", "Microsoft YaHei", sans-serif';
-  const spriteCache = new Map();
-  const heads = LiveApp.CONFIG.avatars.map(({ headUrl }) => {
+  const runImages = LiveApp.CONFIG.avatars.map(({ runSheet }) => {
     const image = new Image();
-    image.src = headUrl;
+    image.src = runSheet.url;
     return image;
   });
   const nameplateCache = new WeakMap();
@@ -27,38 +26,25 @@
     ctx.closePath();
   }
 
-  function getSprite(url) {
-    let img = spriteCache.get(url);
-    if (!img) {
-      img = new Image();
-      img.src = url;
-      spriteCache.set(url, img);
-    }
-    return img.complete && img.naturalWidth > 0 ? img : null;
-  }
-
   // ---------- 角色 ----------
 
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
   function drawCharacter(ctx, item, config, elapsed) {
     const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
-    const avatarCfg = config.avatars[runner.avatarIndex];
-    const sheet = !leader && avatarCfg.runSheet;
-    const runImage = sheet && getSprite(sheet.url);
-    const frame = runImage ? Math.floor(elapsed * sheet.fps + runner.phaseOffset * 0.08) % sheet.anchors.length : 0;
+    const { runSheet: sheet } = config.avatars[runner.avatarIndex];
+    const runImage = runImages[runner.avatarIndex];
+    const { cell, columns, size, anchors } = sheet;
+    // 领队取第二帧的屈膝支撑姿势，脚底固定在板面。
+    const frame = leader ? 1 : Math.floor(elapsed * sheet.fps + runner.phaseOffset * 0.08) % anchors.length;
+    const footY = leader ? 22 : 34;
     // 用现有气泡的前半秒做反馈，连送时直接重播。
     const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
     const burst = runner.bubbleTimer > 0 ? Math.max(0, 1 - age / 0.5) : 0;
     const jumpProgress = runner.jumpTimer > 0 ? 1 - Math.min(1, runner.jumpTimer / 0.75) : 0;
     const jumpArc = runner.jumpTimer > 0 ? Math.sin(jumpProgress * Math.PI) * 30 : 0;
-    const phase = leader ? (elapsed / 1.5 + runner.phaseOffset / (2 * Math.PI)) % 1 : 0;
-    const skate = leader ? getSkatePose(phase, jumpArc) : null;
-    const cycle = leader ? phase * Math.PI * 2 : elapsed * 8 + runner.phaseOffset * 0.08;
-    const swing = Math.sin(cycle);
-    const strideLift = runImage ? (frame % 3 === 2 ? 8 : 0) : swing * swing * 4;
-    const bounce = leader ? 10 - skate.push * 5 + swing * 1.0 : strideLift + jumpArc;
-    // 名牌随起跳移动，给滑行姿态和跑步起伏留出固定空间。
-    item.plateBottom = Math.round(y + (avatarCfg.headBox[1] - (leader ? 14 : 4) - jumpArc) * scale);
+    const shadowLift = jumpArc + (frame % 3 === 2 ? 8 : 0);
+    // 名牌以整格高度避让，避免跟随步伐上下抖动。
+    item.plateBottom = Math.round(y + (footY - size - jumpArc) * scale);
 
     ctx.save();
     ctx.translate(x, y);
@@ -100,14 +86,13 @@
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 34, Math.max(14, 32 - (leader ? jumpArc : bounce) * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 34, Math.max(14, 32 - shadowLift * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (facing === 1) ctx.scale(-1, 1);
-    const head = heads[runner.avatarIndex];
+    ctx.translate(0, -jumpArc);
     // 领队和滑板共用起跳位移与空中微翘板角度。
     if (leader) {
-      ctx.translate(0, -jumpArc);
       if (runner.jumpTimer > 0) ctx.rotate(Math.sin(jumpProgress * Math.PI * 2) * 0.1);
       // 滑板尾迹
       ctx.strokeStyle = 'rgba(255, 227, 138, 0.75)';
@@ -131,7 +116,7 @@
       ctx.arc(16, 33, 2.2, 0, Math.PI * 2);
       ctx.fill();
       // 滑板板面
-      roundRect(ctx, -32, 22, 64, 10, 5);
+      roundRect(ctx, -32, footY, 64, 10, 5);
       ctx.fillStyle = '#FF9F43';
       ctx.fill();
       ctx.strokeStyle = INK;
@@ -142,114 +127,21 @@
       ctx.fill();
     }
 
-    if (leader && head.naturalWidth) {
-      drawSkaterFeet(ctx, avatarCfg.limbColor, skate);
-      ctx.rotate(-0.07 - skate.push * 0.04);
-    }
+    ctx.translate(0, footY);
     if (burst > 0) {
       const pop = Math.sin(Math.PI * burst);
       ctx.scale(1 + pop * 0.13, 1 + pop * 0.06);
     }
-    if (runImage) {
-      const { cell, columns, size, anchors } = sheet;
+    if (runImage.naturalWidth) {
       const [center, ground, crown] = anchors[frame];
       const ratio = size / cell;
-      // 跑步起伏已画在帧内，只额外叠加互动起跳。
-      const top = 34 - ground * ratio - jumpArc;
+      const top = -ground * ratio;
       ctx.drawImage(runImage, frame % columns * cell, Math.floor(frame / columns) * cell,
         cell, cell, -center * ratio, top, size, size);
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
       drawAccessory(ctx, runner.gender, top + crown * ratio + 4);
-    } else if (head.naturalWidth) {
-      const armSwing = leader ? skate.stroke * 0.22 + swing * 0.2 : swing;
-      drawVectorCharacter(ctx, avatarCfg, head, runner.gender, leader, bounce, armSwing, Math.cos(cycle));
     }
-    ctx.restore();
-  }
-
-  function smoothStep(t) {
-    t = Math.max(0, Math.min(1, t));
-    return t * t * (3 - 2 * t);
-  }
-
-  function getSkatePose(phase, jumpArc) {
-    // 贴合 Q 版无腿短爪比例：靠身体微蹲带动后脚在板尾轻点轻蹬，离地时自动收回。
-    const grounded = 1 - smoothStep(jumpArc / 10);
-    const drop = smoothStep(phase / 0.14) * (1 - smoothStep((phase - 0.36) / 0.18)) * grounded;
-    const stroke = smoothStep((phase - 0.12) / 0.26) * (1 - smoothStep((phase - 0.42) / 0.2)) * grounded;
-    return {
-      push: drop,
-      stroke,
-      x: 15 - drop + stroke * 6,
-      y: 15 + drop * 10,
-      footAngle: -stroke * 0.25,
-    };
-  }
-
-  function drawSkaterFeet(ctx, color, skate) {
-    const { x, y, footAngle } = skate;
-    ctx.fillStyle = color;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.ellipse(-15, 15, 11, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(x, y, 11, 7, footAngle, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  function drawVectorCharacter(ctx, cfg, head, gender, leader, bounce, swing, lift) {
-    ctx.save();
-    ctx.translate(0, -bounce);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    const limbColor = cfg.limbColor;
-
-    // 滑行时双臂随节奏微摆保持平衡，跑步时绘制后脚。
-    ctx.fillStyle = limbColor;
-    ctx.beginPath();
-    if (leader) ctx.ellipse(-26 - swing * 4, 7 - swing * 3.5, 14, 7, 0.12 + swing * 0.22, 0, Math.PI * 2);
-    else ctx.ellipse(3 - swing * 17, 25 - 10 * Math.max(0, lift), 11, 8, -swing * 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 身体 + 肚皮
-    ctx.fillStyle = cfg.bodyColor;
-    ctx.beginPath();
-    ctx.ellipse(0, 6, 26, 23, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = cfg.bellyColor;
-    ctx.beginPath();
-    ctx.ellipse(-4, 9, 14, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = limbColor;
-    if (!leader) {
-      ctx.beginPath();
-      ctx.ellipse(-3 + swing * 17, 25 - 10 * Math.max(0, -lift), 11, 8, swing * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // 摆臂
-    ctx.fillStyle = limbColor;
-    ctx.beginPath();
-    if (leader) ctx.ellipse(24 - swing * 4, 9 + swing * 3.5, 14, 7, 0.16 - swing * 0.22, 0, Math.PI * 2);
-    else ctx.ellipse(7 - swing * 14, 7, 10, 7, -swing * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    const [left, top, size] = cfg.headBox;
-    ctx.drawImage(head, left, top, size, size);
-    drawAccessory(ctx, gender, cfg.hatY);
     ctx.restore();
   }
 

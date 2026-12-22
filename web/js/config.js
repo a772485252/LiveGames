@@ -101,22 +101,9 @@
         score: 20,
       },
     },
-    // headBox 为头像相对身体的 [左, 上, 边长]，hatY 为帽子和蝴蝶结的高度。
     avatars: [
       {
-        id: 'bear', name: '暖暖熊', emoji: '🐻',
-        headUrl: 'assets/heads/bear.png', headBox: [-44, -79, 88], hatY: -57,
-        bodyColor: '#C47435', bellyColor: '#FFCF93', limbColor: '#B9612A',
-      },
-      {
-        id: 'bunny', name: '奶昔兔', emoji: '🐰',
-        headUrl: 'assets/heads/bunny.png', headBox: [-49, -100, 104], hatY: -53,
-        bodyColor: '#FFF9F6', bellyColor: '#FFDADD', limbColor: '#FFF3EF',
-      },
-      {
         id: 'shiba', name: '元气柴', emoji: '🐶',
-        headUrl: 'assets/heads/shiba.png', headBox: [-43, -78, 84], hatY: -55,
-        bodyColor: '#FF922C', bellyColor: '#FFE9C7', limbColor: '#ED8024',
         runSheet: {
           url: 'assets/sprites/shiba-run.png', fps: 12, columns: 3, cell: 512, size: 118,
           // 每格内的头部中心 X、地面 Y、头顶 Y（像素），腾空帧沿用落地基线。
@@ -125,11 +112,6 @@
             [256, 448, 60], [226, 473, 86], [220, 480, 42],
           ],
         },
-      },
-      {
-        id: 'croc', name: '青柠鳄', emoji: '🐊',
-        headUrl: 'assets/heads/croc.png', headBox: [-50, -72, 86], hatY: -53,
-        bodyColor: '#90CE45', bellyColor: '#FFE599', limbColor: '#78B93D',
       },
     ],
     demoNames: [

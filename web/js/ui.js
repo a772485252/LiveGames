@@ -263,7 +263,7 @@
         this.els.leaderAvatar.textContent = av.emoji;
         this.els.leaderName.textContent = snapshot.leader.nickname;
       } else {
-        this.els.leaderAvatar.textContent = '🐻';
+        this.els.leaderAvatar.textContent = this.config.avatars[0].emoji;
         this.els.leaderName.textContent = '虚位以待';
       }
 
