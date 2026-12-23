@@ -1,0 +1,11 @@
+{
+  "name": "Paw Sports Self-Test",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "forwardPorts": [8787, 8788],
+  "portsAttributes": {
+    "8787": { "label": "Douyin callback", "onAutoForward": "silent" },
+    "8788": { "label": "Game (private)", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "cd server && npm install --ignore-scripts --no-audit --no-fund --package-lock=false",
+  "postStartCommand": "cd server && (nohup node index.js --domain-only >/tmp/paw-selftest.log 2>&1 </dev/null &)"
+}

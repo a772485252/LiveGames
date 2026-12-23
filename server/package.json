@@ -1,0 +1,11 @@
+{
+  "name": "paw-sports-selftest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}
