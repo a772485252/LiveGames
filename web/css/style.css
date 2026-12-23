@@ -184,23 +184,28 @@ body {
 }
 
 .gift-legend {
-  padding: 1cqw 2cqw;
-  border-radius: 999px;
+  display: grid;
+  grid-template-columns: auto repeat(3, 1fr);
+  gap: 0.3cqw 2cqw;
+  padding: 0.6cqw 2cqw;
+  border-radius: 3cqw;
   font-size: 2.8cqw;
 }
 
 .legend-item {
+  justify-content: flex-start;
   gap: 0.55cqw;
 }
 
 .gift-legend > :first-child {
+  grid-row: span 2;
   color: #a03927;
 }
 
 .legend-icon {
   width: 4.2cqw;
   text-align: center;
-  font-size: 3.7cqw;
+  font-size: 3.4cqw;
   line-height: 1;
 }
 

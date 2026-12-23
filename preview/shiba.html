@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>元气柴 · 滑板动作预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#eeefe5;color:#49352a;font:15px system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(960px,96vw);margin:18px auto;background:#fffdf6;border-radius:24px;overflow:hidden;box-shadow:0 12px 45px #503a2117}
+header,footer,.row,.tools{display:flex;align-items:center;gap:10px}header,.row,footer{justify-content:space-between}
+header{padding:16px 24px}h1{font-size:20px;margin:0}small{color:#876c56;font-weight:600}#phase{background:#eaf3d7;color:#496832;padding:6px 14px;border-radius:20px;font-weight:700}
+canvas{width:100%;display:block}
+section{padding:15px 24px 20px}input{width:100%;margin:12px 0 17px;accent-color:#db653b;cursor:pointer}
+output{font:600 14px monospace}button{color:inherit;font:600 14px inherit;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;border:0;border-radius:12px;background:#f3efdf;padding:10px 15px}
+button:hover{filter:brightness(.94)}button[aria-pressed=true]{background:#504033;color:#fff9eb}#play{background:#ff855c;min-width:90px;color:#482515}button:focus-visible{outline:3px solid #82b25a}
+@media(max-width:600px){main{width:100%;border-radius:14px}footer{flex-wrap:wrap;gap:14px}section,header{padding:14px}h1{font-size:17px}.tools{gap:5px}button{padding:10px 12px}footer small{display:none}canvas{width:160%;margin-left:-30%}}
+</style>
+<main>
+<header><h1>元气柴 · 滑板动作预览</h1><span id="phase"></span></header>
+<canvas width="1920" height="900" aria-label="柴犬侧身踩着金色滑板，后脚蹬地，再收脚滑行"></canvas>
+<section>
+<div class="row"><output id="time"></output><small>一轮 3.40 秒　·　30 帧 / 秒</small></div>
+<input id="bar" aria-label="动作进度" type="range" min="0" max="101" value="0">
+<footer><div class="tools"><button id="prev" title="左方向键">上帧</button><button id="play">Ⅱ　暂停</button><button id="next" title="右方向键">下帧</button></div>
+<small>空格 播放 / 暂停　　← → 逐帧</small>
+<div class="tools" id="speed"><button data-rate=".25">0.25×</button><button data-rate=".5">0.5×</button><button data-rate="1" aria-pressed="true">1×</button></div></footer>
+</section></main>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas').getContext('2d'),ink='#60381f',fur='#ffc586',cream='#fff0dc';
+const {sin,cos,PI,sqrt,hypot}=Math;
+function at(x,y,a,fn){c.save();c.translate(x,y);c.rotate(a);fn();c.restore()}
+function paint(p,f,s,w){if(f){c.fillStyle=f;c.fill(p)}if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke(p)}}
+function oval(x,y,w,h,f,s,b=5){let p=new Path2D();p.ellipse(x,y,w,h,0,0,2*PI);paint(p,f,s,b)}
+function path(d,f,s,w=5){paint(new Path2D(d),f,s,w)}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function fade(a,b,y,z){let g=c.createLinearGradient(0,y,0,z);g.addColorStop(0,a);g.addColorStop(1,b);return g}
+function scene(d){
+ box(0,0,960,450,fade('#b9e6ef','#fff6cd',0,296));
+ for(let i=0;i<4;i++)at((i*309+d*.055)%1250-130,67+i%2*43,0,()=>{
+  oval(-30,0,42,14,'#fffdf0');oval(0,-12,31,25,'#fffdf0');oval(29,-3,30,17,'#fffdf0')
+ });
+ for(let i=0;i<8;i++)oval((i*181+d*.13)%1448-236,265,260,65+24*cos(i*2),'#b3d4ae');
+ box(0,281,960,60,'#b6d87c');
+ for(let i=0;i<8;i++)at((i*180+d*.31)%1440-180,275,0,()=>{
+  box(-6,-52,12,67,'#ae8c5d');oval(0,-52,40,49,'#87b87a');oval(-9,-65,31,39,'#a2ce7e');
+  oval(49,2,60,20,'#94c373');oval(-24,0,46,16,'#a4ce76')
+ });
+ for(let x=d*.55%86-86;x<960;x+=86)box(x,264,6,43,'#fff0c8');
+ for(let y of [265,282])box(0,y,960,5,'#fff7d9');
+ for(let i=0;i<22;i++){let x=(d*.8+i*59)%1298-100,y=322+7*sin(i*7);path('M'+x+' '+y+'l-4 -5m4 5l4 -8',null,'#83b453',3)}
+ box(0,336,960,114,'#d97858');box(0,336,960,5,'#fff1ca');box(0,426,960,4,'#ffdfbf');
+ for(let x=d%180-180;x<960;x+=180){path('M'+x+' 427l18 -17',null,'#ffdfbf',4);box(x+42,355,19,3,'#e5916a');box(x+90,403,10,3,'#e5916a')}
+}
+function board(d){
+ oval(0,36,127,7,'#77392142');
+ for(let x of [-69,69])at(x,23,-d/12,()=>{
+  oval(0,0,12,12,'#75432a',ink,4);oval(0,0,6,6,'#ffdb76');oval(0,-4,2,2,cream)
+ });
+ path('M-98 0 Q-111 0 -120 -9 Q-130 -14 -129 -4 Q-123 12 -98 12 H98 Q123 12 129 -4 Q130 -14 120 -9 Q111 0 98 0Z','#ffa43c',ink,5);
+ path('M-106 5 H106',null,'#ffe584',5)
+}
+function face(){
+ path('M-83 -27 Q-75 -110 -52 -88 L-27 -67 Q-5 -71 24 -65 Q70 -111 77 -38 L78 -19 C108 58 45 76 -4 76 C-73 76 -114 39 -83 -27Z',fade('#ffcb8c','#ffb469',-70,68),ink,6);
+ path('M-70 -38 Q-66 -86 -53 -73 L-38 -57Z M37 -56 Q64 -84 65 -32Z',cream);
+ path('M-87 13 C-82 -12 -60 -6 -45 4 Q-26 -13 -7 3 C31 -10 71 10 72 36 Q56 74 -8 73 Q-76 73 -87 24Z',cream);
+ oval(-69,27,12,10,'#ffc3a3');oval(27,29,16,11,'#ffc3a3');
+ oval(-53,-34,9,6,cream);oval(0,-35,9,6,cream);
+ path('M-28 23 Q-35 35 -43 25 M-28 23 Q-19 36 -10 24 M-28 23V18',null,ink,4);
+ path('M-39 14 C-39 6 -17 6 -17 14 Q-28 28 -39 14',ink);
+ path('M-83 -19 Q-61 -24 -33 -18 L-20 -18 Q8 -23 43 -18 L41 -7 Q30 24 1 15 Q-15 12 -19 -9 L-32 -9 Q-36 16 -57 14 Q-80 13 -83 -19Z',fade('#513837','#38292a',-20,16),ink,5);
+ path('M40 -14 Q60 -12 71 -3',null,ink,8);
+ path('M-60 -13l-9 10 M-48 -13l-6 7 M11 -13L0 -1 M24 -13l-7 8',null,'#fff2dc',5)
+}
+// 关键点之间用三次曲线连接，触地段的切线与地面速度一致。
+function curve(t,keys){
+ let i=1;while(i<keys.length-1&&keys[i][0]<t)i++;
+ const [a,x,u=0]=keys[i-1],[b,y,v=0]=keys[i],h=b-a,s=Math.min(1,Math.max(0,(t-a)/h));
+ return x+(y-x)*s*s*(3-2*s)+h*s*(1-s)*(u*(1-s)-v*s)
+}
+function leg(x,y,fx,fy,angle,len,color){
+ const dx=fx-x,dy=fy-y,r=hypot(dx,dy),k=sqrt(Math.max(0,len*len-r*r/4))/r;
+ const kneeX=x+dx/2-dy*k,kneeY=y+dy/2+dx*k;
+ const p=new Path2D();p.moveTo(x,y);p.lineTo(.25*x+.75*kneeX,.25*y+.75*kneeY);
+ p.quadraticCurveTo(kneeX,kneeY,.25*fx+.75*kneeX,.25*fy+.75*kneeY);p.lineTo(fx,fy);
+ paint(p,null,ink,39);paint(p,null,color,29);
+ at(fx,fy,angle,()=>{
+  path('M-15 -6 Q-31 -1 -25 9 Q-22 14 -1 13 Q20 14 16 -4',cream,ink,5);
+  oval(-1,-8,14,6,color)
+ })
+}
+function arm(x,y,a,color){
+ at(x,y,a,()=>{
+  path('M0 0 Q23 4 55 0',null,ink,43);path('M0 0 Q23 4 55 0',null,color,33);oval(55,0,15,16,cream)
+ })
+}
+function draw(t){
+ c.setTransform(2,0,0,2,0,0);c.lineCap=c.lineJoin='round';
+ const d=(t+travel)*200;scene(d);
+ const bend=curve(t,[[0,0],[.24,.28,2],[.56,1],[.81,.84,-1],[1.25,0],[2.3,.15],[3.4,0]]);
+ const sweep=curve(t,[[0,0],[.45,-1],[.99,1],[1.58,0],[3.4,0]]);
+ const x=curve(t,[[0,0],[.46,-23],[.84,-6,49],[1.18,3],[1.65,0],[3.4,0]]),y=-76+23*bend;
+ const fx=curve(t,[[0,62],[.38,-12],[.5,0,200],[.9,80,200],[1.05,96],[1.46,62],[3.4,62]]);
+ const fy=curve(t,[[0,-14],[.22,-31],[.5,21],[.9,21],[1.08,-8,-185],[1.25,-27],[1.46,-14],[3.4,-14]]);
+ const toe=curve(t,[[0,0],[.23,-.35],[.5,0],[.9,0],[1.12,-.82],[1.46,0],[3.4,0]]);
+ at(480,356,0,()=>{
+  board(d);
+  at(x+44,y-7,.12+.18*sin(t*4*PI/3.4)-.14*sweep,()=>{
+   path('M0 8 C72 33 85 -55 38 -59 C-2 -62 -8 -24 13 -19 Q32 -14 34 -32',fur,ink,6);
+   path('M9 -38 Q28 -65 52 -41 Q69 -17 42 0 Q56 -20 31 -28 Q16 -20 9 -38',cream)
+  });
+  leg(x-20,y,-57,-14,0,45,'#eaa05e');
+  arm(x-43,y-38,2.75-.32*sweep,'#efab65');
+  at(x,y,-.21-.22*bend,()=>{
+   path('M-42 -59 Q-72 -2 -31 15 Q14 33 44 9 Q65 -15 36 -61Z',fur,ink,6);
+   oval(-15,-26,33,40,cream)
+  });
+  // 后脚向镜头侧迈出时，腿在画面上的投影变短。
+  const extension=curve(t,[[0,40],[.28,36],[.52,44],[.96,55],[1.25,44],[1.46,40],[3.4,40]]);
+  leg(x+22,y,fx,fy,toe,extension,fur);
+  oval(x+22,y,16,17,fur);
+  arm(x+24,y-34,-.57-.49*sweep+.1*bend,fur);
+  at(-32+x*.85-7*bend,y-108+5*bend,.12-.17*bend+.045*sin(2*PI*t/3.4),face)
+ });
+}
+const bar=$('#bar'),play=$('#play');
+let t=0,travel=0,rate=1,playing=true,last=performance.now(),shown=-1;
+function show(){
+ const f=Math.min(101,Math.floor(t*30+1e-6));if(f===shown)return;
+ shown=f;bar.value=f;draw(f/30);
+ $('#phase').textContent=f<7?'移重心':f<15?'送脚':f<27?'蹬地':f<44?'收脚':'滑行';
+ $('#time').textContent=(f/30).toFixed(2)+' / 3.40 s　·　'+(f+1)+' / 102'
+}
+function pause(stop){playing=!stop;play.textContent=playing?'Ⅱ　暂停':'▶　播放';last=performance.now()}
+function seek(f){pause(true);travel+=Math.floor(f/102)*3.4;t=((f+102)%102)/30;show()}
+play.onclick=()=>pause(playing);$('#prev').onclick=()=>seek(shown-1);$('#next').onclick=()=>seek(shown+1);
+bar.oninput=()=>seek(+bar.value);
+for(const b of document.querySelectorAll('[data-rate]'))b.onclick=()=>{
+ rate=+b.dataset.rate;for(const a of b.parentNode.children)a.setAttribute('aria-pressed',a===b)
+};
+document.onkeydown=e=>{
+ if(e.code==='Space'){e.preventDefault();pause(playing)}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(shown+(e.key==='ArrowLeft'?-1:1))}
+};
+function loop(now){
+ if(playing){
+  t+=Math.min(0.1,Math.max(0,now-last)/1000)*rate;
+  if(t>=3.4){t-=3.4;travel+=3.4}
+ }
+ last=now;show();requestAnimationFrame(loop)
+}
+show();requestAnimationFrame(loop)
+</script></html>

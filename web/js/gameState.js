@@ -14,6 +14,7 @@
         heart: gift => this._handleJoinOrCheer(gift),
         rose: gift => this._handleChangeOutfit(gift),
         lollipop: gift => this._handleChangeAvatar(gift),
+        pinwheel: gift => this._handleChangeVehicle(gift),
         firework: gift => this._handleCutInLine(gift),
         sunglasses: gift => this._handleTakeLead(gift),
       };
@@ -308,6 +309,7 @@
         level: user.level,
         avatarIndex,
         outfitIndex: 0,
+        vehicleIndex: 0,
         score: 0,
         remainingSec: 0,
         phaseOffset: Math.random() * Math.PI * 2,
@@ -438,6 +440,15 @@
       const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
       const change = total === 1 ? '' : `，换形象为「${avatarName}」`;
       return `${user.nickname} 送出棒棒糖×${count}${change}${where}`;
+    }
+
+    _handleChangeVehicle({ user, participant, count, qIdx, joined }) {
+      const { vehicles } = this.config;
+      participant.vehicleIndex = (participant.vehicleIndex + count % vehicles.length) % vehicles.length;
+      const name = vehicles[participant.vehicleIndex].name;
+      this._feedback(participant, name, 'pinwheel');
+      const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
+      return `${user.nickname} 送出小风车×${count}，切换为「${name}」${where}`;
     }
 
     _handleCutInLine({ user, participant, found, qIdx, joined }) {

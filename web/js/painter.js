@@ -13,8 +13,10 @@
     return image;
   }
   const outfits = loadImage(LiveApp.CONFIG.outfitSheet.url);
-  const images = LiveApp.CONFIG.avatars.map(({ runSheet, wardrobe }) => ({
+  const images = LiveApp.CONFIG.avatars.map(({ runSheet, skateSheet, bikeSheet, wardrobe }) => ({
     run: loadImage(runSheet.url),
+    skate: loadImage(skateSheet.url),
+    bike: loadImage(bikeSheet.url),
     pawMasks: runSheet.anchors.map((_, frame) => {
       const paw = wardrobe.paws[frame];
       return paw && new Path2D(`M0 0H${runSheet.cell}V${runSheet.cell}H0Z ${paw}`);
@@ -23,6 +25,7 @@
   const nameplateCache = new WeakMap();
   // 青蛙帽遮住短耳，兔子的长耳从帽后伸出。
   const hoodMask = new Path2D('M-180 60 H-81 Q-70 24 -52 14 H52 Q70 24 81 60 H180 V300 H-180Z');
+  const handlebarMask = new Path2D('M0 0H256V256H0Z M72 130Q75 115 92 119L123 130L156 121Q175 120 169 144L123 157L82 144Q72 143 72 130Z');
 
   function roundRect(ctx, x, y, w, h, r) {
     // 半径不能超过短边一半，否则 arcTo 会画出巨型弧线（胶囊用 999 表示全圆角）
@@ -41,17 +44,40 @@
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
   function drawCharacter(ctx, item, config, elapsed) {
     const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
-    const { runSheet: sheet, wardrobe } = config.avatars[runner.avatarIndex];
-    const { run: runImage, pawMasks } = images[runner.avatarIndex];
+    const { runSheet: sheet, skateSheet, bikeSheet, wardrobe } = config.avatars[runner.avatarIndex];
+    const { run, skate, bike, pawMasks } = images[runner.avatarIndex];
+    const vehicle = config.vehicles[runner.vehicleIndex].id;
+    const skating = vehicle === 'skate' && skate.naturalWidth > 0;
+    const cycling = vehicle === 'bike' && bike.naturalWidth > 0;
+    const sprite = cycling ? bike : skating ? skate : run;
     const outfit = config.outfits[runner.outfitIndex].id;
     const accessory = wardrobe[outfit];
-    const { cell, columns, size, anchors } = sheet;
-    // 领队取第二帧的屈膝支撑姿势，脚底固定在板面。
+    const { cell, size, anchors } = sheet;
+    const columns = cycling ? config.cycling.columns : skating ? skateSheet.columns : sheet.columns;
     const phase = (elapsed * sheet.fps + runner.phaseOffset * 0.08) % anchors.length;
-    const frame = leader ? 1 : Math.floor(phase);
+    let frame = Math.floor(phase);
+    let glide = 0;
+    const motionTime = elapsed + runner.phaseOffset;
+    if (cycling) {
+      const { cycleSec, frames } = config.cycling;
+      frame = Math.floor((motionTime % cycleSec) / cycleSec * frames);
+    } else if (skating) {
+      const { cycleSec, pushSec, glideFrames } = config.skating;
+      const time = motionTime % cycleSec;
+      const pushFrames = skateSheet.poses.length;
+      frame = 0;
+      if (runner.jumpTimer <= 0) {
+        if (time < pushSec) {
+          frame = Math.floor(time / pushSec * pushFrames);
+        } else {
+          glide = (time - pushSec) / (cycleSec - pushSec);
+          frame = pushFrames - 1 + Math.round(glideFrames * Math.sin(glide * Math.PI));
+        }
+      }
+    }
     // 每三帧迈一步。收腿时最低，腾空时最高，换帧时头顶和配饰保持连续。
-    const stride = leader ? 0 : -Math.cos((phase - 1.4) * 2 * Math.PI / 3);
-    const footY = leader ? 22 : 34;
+    const stride = skating || cycling ? 0 : -Math.cos((phase - 1.4) * 2 * Math.PI / 3);
+    const footY = skating ? 22 : 34;
     const jumpProgress = runner.jumpTimer > 0 ? 1 - Math.min(1, runner.jumpTimer / 0.75) : 0;
     const jumpArc = runner.jumpTimer > 0 ? Math.sin(jumpProgress * Math.PI) * 30 : 0;
     const shadowLift = jumpArc + Math.max(0, stride) * 8;
@@ -106,80 +132,112 @@
 
     if (facing === 1) ctx.scale(-1, 1);
     ctx.translate(0, -jumpArc);
-    // 领队和滑板共用起跳位移与空中微翘板角度。
-    if (leader) {
+    if (skating) {
       if (runner.jumpTimer > 0) ctx.rotate(Math.sin(jumpProgress * Math.PI * 2) * 0.1);
       // 滑板尾迹
+      const axle = 26;
+      const tail = 46;
       ctx.strokeStyle = 'rgba(255, 227, 138, 0.75)';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(32, 26);
-      ctx.lineTo(48 + Math.sin(elapsed * 14) * 5, 26);
-      ctx.moveTo(28, 32);
-      ctx.lineTo(40 + Math.cos(elapsed * 14) * 4, 32);
+      ctx.moveTo(tail, 26);
+      ctx.lineTo(tail + 16 + Math.sin(elapsed * 14) * 5, 26);
+      ctx.moveTo(tail - 4, 32);
+      ctx.lineTo(tail + 8 + Math.cos(elapsed * 14) * 4, 32);
       ctx.stroke();
       // 滑板轮子
       ctx.fillStyle = INK;
       ctx.beginPath();
-      ctx.arc(-16, 33, 5.5, 0, Math.PI * 2);
-      ctx.arc(16, 33, 5.5, 0, Math.PI * 2);
+      ctx.arc(-axle, 33, 5.5, 0, Math.PI * 2);
+      ctx.arc(axle, 33, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FFD166';
       ctx.beginPath();
-      ctx.arc(-16, 33, 2.2, 0, Math.PI * 2);
-      ctx.arc(16, 33, 2.2, 0, Math.PI * 2);
+      ctx.arc(-axle, 33, 2.2, 0, Math.PI * 2);
+      ctx.arc(axle, 33, 2.2, 0, Math.PI * 2);
       ctx.fill();
       // 滑板板面
-      roundRect(ctx, -32, footY, 64, 10, 5);
+      ctx.beginPath();
+      ctx.moveTo(-35, footY);
+      ctx.lineTo(35, footY);
+      ctx.bezierCurveTo(42, 22, 43, 13, tail, 18);
+      ctx.quadraticCurveTo(50, 29, 33, 30);
+      ctx.lineTo(-33, 30);
+      ctx.quadraticCurveTo(-50, 29, -tail, 18);
+      ctx.bezierCurveTo(-43, 13, -42, 22, -35, footY);
+      ctx.closePath();
       ctx.fillStyle = '#FF9F43';
       ctx.fill();
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.8;
       ctx.stroke();
-      roundRect(ctx, -20, 24.5, 40, 4, 2);
+      roundRect(ctx, -axle - 4, 24.5, axle * 2 + 8, 4, 2);
       ctx.fillStyle = '#FFE89E';
       ctx.fill();
     }
 
     ctx.translate(0, footY);
-    if (runImage.naturalWidth) {
-      const [center, ground, crown] = anchors[frame];
-      const originY = leader ? ground : crown + sheet.crownHeight + sheet.bob * stride;
+    if (sprite.naturalWidth) {
+      let center, crown, tilt, neckX, neckY, scarfTilt, eyeX, eyeY;
       ctx.scale(ratio, ratio);
-      ctx.translate(-center, -originY);
+      if (glide > 0) {
+        // 蹬地帧已包含重心变化，仅在双脚回板后补一次轻微起伏。
+        const crouch = (1 - Math.cos(glide * 2 * Math.PI)) / 2;
+        ctx.transform(1, 0, 0.04 * crouch, 1 - 0.045 * crouch, 0, 0);
+      }
+      if (skating || cycling) {
+        // 骑行时头部固定，滑行摆臂帧沿用收脚后的配饰锚点。
+        const pose = cycling ? bikeSheet.pose : skateSheet.poses[Math.min(frame, skateSheet.poses.length - 1)];
+        [center, crown, tilt, neckX, neckY, eyeX, eyeY] = pose;
+        scarfTilt = tilt;
+        const origin = cycling ? config.cycling.origin : skateSheet.origin;
+        ctx.translate(-origin[0], -origin[1]);
+      } else {
+        [center, , crown] = anchors[frame];
+        [tilt, neckX, neckY, scarfTilt] = wardrobe.poses[frame];
+        eyeX = center + wardrobe.eyeOffset[0];
+        eyeY = crown + wardrobe.eyeOffset[1];
+        const originY = crown + sheet.crownHeight + sheet.bob * stride;
+        ctx.translate(-center, -originY);
+      }
+      const accessoryScale = cycling ? config.cycling.accessoryScale : 1;
       const hood = outfit === 'frog' && !wardrobe.earsOutside && outfits.naturalWidth;
       if (hood) {
         ctx.save();
-        const tilt = wardrobe.poses[frame][0];
         ctx.translate(center, crown);
         ctx.rotate(tilt);
+        ctx.scale(accessoryScale, accessoryScale);
         ctx.clip(hoodMask);
+        ctx.scale(1 / accessoryScale, 1 / accessoryScale);
         ctx.rotate(-tilt);
         ctx.translate(-center, -crown);
       }
-      ctx.drawImage(runImage, frame % columns * cell, Math.floor(frame / columns) * cell,
-        cell, cell, 0, 0, cell, cell);
+      // 裁剪使用图集实际帧宽，绘制和配饰继续使用母版坐标。
+      const sourceCell = sprite.naturalWidth / columns;
+      ctx.drawImage(sprite, frame % columns * sourceCell, Math.floor(frame / columns) * sourceCell,
+        sourceCell, sourceCell, 0, 0, cell, cell);
       if (hood) ctx.restore();
       if (outfits.naturalWidth) {
-        const [tilt, neckX, neckY, scarfTilt] = wardrobe.poses[frame];
         if (outfit === 'scarf') {
-          if (pawMasks[frame]) ctx.clip(pawMasks[frame], 'evenodd');
-          drawAccessory(ctx, config.outfitSheet.scarf, accessory, neckX, neckY, scarfTilt);
+          if (cycling) ctx.clip(handlebarMask, 'evenodd');
+          if (sprite === run && pawMasks[frame]) ctx.clip(pawMasks[frame], 'evenodd');
+          drawAccessory(ctx, config.outfitSheet.scarf, accessory, neckX, neckY, scarfTilt, accessoryScale);
+        } else if (outfit === 'shades') {
+          drawAccessory(ctx, config.outfitSheet.shades, accessory, eyeX, eyeY, tilt, accessoryScale);
         } else if (accessory) {
-          drawAccessory(ctx, config.outfitSheet[outfit], accessory, center, crown, tilt);
+          drawAccessory(ctx, config.outfitSheet[outfit], accessory, center, crown, tilt, accessoryScale);
         }
-        // 墨镜只随领队身份显示，不占用玫瑰装扮。
-        if (leader) drawAccessory(ctx, config.outfitSheet.shades, wardrobe.shades, ...wardrobe.eyes, tilt);
       }
     }
     ctx.restore();
   }
 
-  function drawAccessory(ctx, src, box, x, y, angle) {
+  function drawAccessory(ctx, src, box, x, y, angle, scale) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
+    ctx.scale(scale, scale);
     ctx.drawImage(outfits, ...src, ...box);
     ctx.restore();
   }
