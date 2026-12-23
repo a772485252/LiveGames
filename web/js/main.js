@@ -28,12 +28,13 @@
     eventBus.on('camera:toggle', () => applyCamera(camera === 'oval' ? 'horizontal' : 'oval'));
     applyCamera(camera);
 
-    // 预留挂载点：Phase 3 的 WsAdapter 可直接调用 LiveApp.eventBus.emit('interaction', msg)
     LiveApp.eventBus = eventBus;
     LiveApp.gameState = gameState;
 
-    // 初始填充一批演示观众，打开页面立刻有热闹跑操感
-    for (let i = 0; i < config.gameplay.initialDemoRunners; i++) {
+    const selfTest = location.origin === 'http://127.0.0.1:8788';
+    if (selfTest) LiveApp.connectSelfTest(eventBus);
+    const demoCount = selfTest ? 0 : config.gameplay.initialDemoRunners;
+    for (let i = 0; i < demoCount; i++) {
       const name = config.demoNames[i % config.demoNames.length];
       ui.emitGift('heart', {
         id: `demo_${i + 1}`,

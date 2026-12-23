@@ -39,13 +39,20 @@
 ```
 - `content` 为非空字符串，按包含关键词匹配。优先处理「找我」，在场时高亮本人，候场时在日志中提示排位。「跳」或「加油」让本人起跳，未上场时随机选择一名在场角色响应。
 
-## 3. 预留扩展事件（暂不实现，按需开启）
-- `like`：观众点赞（如累计点赞加速跑操）。
+## 3. 点赞（已接入总线，玩法待接）与预留指令
+- `like`：例如 `{"type":"like","user":{"id":"u_1001"},"count":50}`。count 为本批新增点赞数，必须是正安全整数。官方推送由服务端按消息 ID 去重，将 like_num 转为 count，不重复计算累计总量。
+- 接线计划：休闲阶段计入全场开赛进度，竞速阶段按本人调用 `round.addLikes(id, count)`。发令倒计时和颁奖不累计。竞速中「找我」仍优先，「加油」调用 `round.cheer(id)`。礼物由 GameState 结算续时和入场后调用 `round.addGift(id, prop, durationSec)`，时长已含连送数量，不再执行休闲换装或插队。所有输入沿用 interaction 事件。
 - `system`：中控台指令（如暂停、强制切下一场、清空场次）。
 
-## 4. 传输约定（Phase 3 接入 WebSocket 时使用）
-- 后台 `server/` 通过 WebSocket 直接发送上述 JSON 字符串。
-- `WsAdapter` 解析消息后统一调用 `LiveApp.eventBus.emit('interaction', payload)`。仅转发礼物和弹幕，不将外部字段用作总线事件名。
+## 4. 抖音 OpenAPI 自测
+- 按[自测手册](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/test-tools/openAPI-tool)设置 roomID。平台预填首位 1，输入 `000000000000000001`，完整房间号为 `1000000000000000001`。可用 `server/.env` 的 `TEST_ROOM_ID` 覆盖完整号码。
+- 在 `server/` 使用 Node.js 24 和 pnpm，首次执行 `pnpm install --frozen-lockfile`，再运行 `pnpm start`。若已配置推送密钥，在本地 .env 分别设置 `TEST_GIFT_SECRET`、`TEST_COMMENT_SECRET`、`TEST_LIKE_SECRET`。未配置时使用平台公开的自测默认值，仅限临时模拟数据。
+- 打开 http://127.0.0.1:8788/ 加载启动时读取的离线版。自测页从空场开始，保留模拟控制台。`wsAdapter.js` 从同源 `/events` 读取逐条 JSON，仅将 gift、comment、like 派发给 interaction。
+- 仅将 HTTPS 测试域名转发到 `http://127.0.0.1:8787`。若控制台只收域名，在 `server/` 用 `node --env-file-if-exists=.env index.js --domain-only` 启动，回调路径为 `/`，在预填的 https:// 后只填主机名。默认启动方式则需要在域名后附加每次启动生成的随机路径。
+- 默认密钥公开，知道地址及房间号的人也能构造模拟请求。根路径模式仅用于短时自测，使用独立临时域名，结束后关闭转发。
+- 选择虚拟角色，推送普通仙女棒 1 件。预期游戏显示角色昵称，后台日志显示 live_gift 转发 1 条。可继续用同一角色发送「找我」。点赞暂不改变游戏。
+- 按[数据开放说明](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/data-open-desc)对原始请求体验签。HEAD 返回 200，POST 接收数组。校验房间与请求头时间（允许偏差 5 分钟），用 sec_openid 识别用户，事件时间取 x-timestamp。按类型和 msg_id 在内存去重 10 分钟，最多 5 万条，重启清空。
+- 403 检查房间、消息类型和时钟，401 检查推送密钥，503 表示没有游戏连接。200 表示已处理该批次，重复、无效或未映射的条目会跳过。断线不补发，未接正式直播履约上报。
 
 ## 5. 前台内部事件
 - 模拟面板通过 `sim:fast-forward` 快进 30 秒，通过 `sim:reset` 重置全场。两者仅供本地使用。

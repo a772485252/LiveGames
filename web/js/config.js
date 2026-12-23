@@ -31,6 +31,14 @@
       cornerR: 350,
       trackWidth: 296,
     },
+    race: {
+      likesPerBoost: 50,
+      cheerCooldownSec: 5,
+      cheerDurationSec: 1,
+      likeDurationSec: 2,
+      freeMultiplier: 1.1,
+      giftMultiplier: 1.5,
+    },
     gameplay: {
       lanes: 4,
       maxRunners: 60,
