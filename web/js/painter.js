@@ -7,12 +7,22 @@
   const INK = '#4A3428';
   const CREAM = '#FFFDF7';
   const FONT = '"PingFang SC", "Microsoft YaHei", sans-serif';
-  const runImages = LiveApp.CONFIG.avatars.map(({ runSheet }) => {
+  function loadImage(url) {
     const image = new Image();
-    image.src = runSheet.url;
+    image.src = url;
     return image;
-  });
+  }
+  const outfits = loadImage(LiveApp.CONFIG.outfitSheet.url);
+  const images = LiveApp.CONFIG.avatars.map(({ runSheet, wardrobe }) => ({
+    run: loadImage(runSheet.url),
+    pawMasks: runSheet.anchors.map((_, frame) => {
+      const paw = wardrobe.paws[frame];
+      return paw && new Path2D(`M0 0H${runSheet.cell}V${runSheet.cell}H0Z ${paw}`);
+    }),
+  }));
   const nameplateCache = new WeakMap();
+  // 青蛙帽遮住短耳，兔子的长耳从帽后伸出。
+  const hoodMask = new Path2D('M-180 60 H-81 Q-70 24 -52 14 H52 Q70 24 81 60 H180 V300 H-180Z');
 
   function roundRect(ctx, x, y, w, h, r) {
     // 半径不能超过短边一半，否则 arcTo 会画出巨型弧线（胶囊用 999 表示全圆角）
@@ -31,19 +41,22 @@
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
   function drawCharacter(ctx, item, config, elapsed) {
     const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
-    const { runSheet: sheet } = config.avatars[runner.avatarIndex];
-    const runImage = runImages[runner.avatarIndex];
+    const { runSheet: sheet, wardrobe } = config.avatars[runner.avatarIndex];
+    const { run: runImage, pawMasks } = images[runner.avatarIndex];
+    const outfit = config.outfits[runner.outfitIndex].id;
+    const accessory = wardrobe[outfit];
     const { cell, columns, size, anchors } = sheet;
     // 领队取第二帧的屈膝支撑姿势，脚底固定在板面。
-    const frame = leader ? 1 : Math.floor(elapsed * sheet.fps + runner.phaseOffset * 0.08) % anchors.length;
+    const phase = (elapsed * sheet.fps + runner.phaseOffset * 0.08) % anchors.length;
+    const frame = leader ? 1 : Math.floor(phase);
+    // 每三帧迈一步。收腿时最低，腾空时最高，换帧时头顶和配饰保持连续。
+    const stride = leader ? 0 : -Math.cos((phase - 1.4) * 2 * Math.PI / 3);
     const footY = leader ? 22 : 34;
-    // 用现有气泡的前半秒做反馈，连送时直接重播。
-    const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
-    const burst = runner.bubbleTimer > 0 ? Math.max(0, 1 - age / 0.5) : 0;
     const jumpProgress = runner.jumpTimer > 0 ? 1 - Math.min(1, runner.jumpTimer / 0.75) : 0;
     const jumpArc = runner.jumpTimer > 0 ? Math.sin(jumpProgress * Math.PI) * 30 : 0;
-    const shadowLift = jumpArc + (frame % 3 === 2 ? 8 : 0);
+    const shadowLift = jumpArc + Math.max(0, stride) * 8;
     // 名牌以整格高度避让，避免跟随步伐上下抖动。
+    const ratio = size / cell;
     item.plateBottom = Math.round(y + (footY - size - jumpArc) * scale);
 
     ctx.save();
@@ -68,7 +81,9 @@
       }
     }
 
-    if (burst > 0 && runner.bubbleGift === 'firework') {
+    const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
+    if (runner.bubbleGift === 'firework' && age < 0.5) {
+      const burst = 1 - age / 0.5;
       ctx.save();
       ctx.rotate(heading);
       ctx.globalAlpha = burst;
@@ -128,59 +143,44 @@
     }
 
     ctx.translate(0, footY);
-    if (burst > 0) {
-      const pop = Math.sin(Math.PI * burst);
-      ctx.scale(1 + pop * 0.13, 1 + pop * 0.06);
-    }
     if (runImage.naturalWidth) {
       const [center, ground, crown] = anchors[frame];
-      const ratio = size / cell;
-      const top = -ground * ratio;
+      const originY = leader ? ground : crown + sheet.crownHeight + sheet.bob * stride;
+      ctx.scale(ratio, ratio);
+      ctx.translate(-center, -originY);
+      const hood = outfit === 'frog' && !wardrobe.earsOutside && outfits.naturalWidth;
+      if (hood) {
+        ctx.save();
+        const tilt = wardrobe.poses[frame][0];
+        ctx.translate(center, crown);
+        ctx.rotate(tilt);
+        ctx.clip(hoodMask);
+        ctx.rotate(-tilt);
+        ctx.translate(-center, -crown);
+      }
       ctx.drawImage(runImage, frame % columns * cell, Math.floor(frame / columns) * cell,
-        cell, cell, -center * ratio, top, size, size);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      drawAccessory(ctx, runner.gender, top + crown * ratio + 4);
+        cell, cell, 0, 0, cell, cell);
+      if (hood) ctx.restore();
+      if (outfits.naturalWidth) {
+        const [tilt, neckX, neckY, scarfTilt] = wardrobe.poses[frame];
+        if (outfit === 'scarf') {
+          if (pawMasks[frame]) ctx.clip(pawMasks[frame], 'evenodd');
+          drawAccessory(ctx, config.outfitSheet.scarf, accessory, neckX, neckY, scarfTilt);
+        } else if (accessory) {
+          drawAccessory(ctx, config.outfitSheet[outfit], accessory, center, crown, tilt);
+        }
+        // 墨镜只随领队身份显示，不占用玫瑰装扮。
+        if (leader) drawAccessory(ctx, config.outfitSheet.shades, wardrobe.shades, ...wardrobe.eyes, tilt);
+      }
     }
     ctx.restore();
   }
 
-  function drawAccessory(ctx, gender, y) {
-    if (gender === 'female') drawBow(ctx, 18, y);
-    else drawCap(ctx, 0, y);
-  }
-
-  function drawBow(ctx, x, y) {
+  function drawAccessory(ctx, src, box, x, y, angle) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = '#FF8FA3';
-    ctx.beginPath();
-    ctx.ellipse(-8, 0, 8, 5.5, -0.2, 0, Math.PI * 2);
-    ctx.ellipse(8, 0, 8, 5.5, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FF5D7A';
-    ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawCap(ctx, x, y) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = '#5BA4CF';
-    ctx.beginPath();
-    ctx.arc(0, 4, 18, Math.PI, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#3F84B0';
-    ctx.beginPath();
-    ctx.ellipse(-18, 4, 11, 4, -0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    ctx.rotate(angle);
+    ctx.drawImage(outfits, ...src, ...box);
     ctx.restore();
   }
 
@@ -189,8 +189,7 @@
   function drawTeam(ctx, items, config, elapsed, base) {
     const width = config.stage.width;
     for (const it of items) {
-      const { highlighted } = it;
-      it.scale = highlighted ? base * 1.12 : base;
+      it.scale = it.leader || (it.highlighted && it.r.finding) ? base * 1.12 : base;
       drawCharacter(ctx, it, config, elapsed);
     }
 

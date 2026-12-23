@@ -12,7 +12,7 @@
       // 礼物效果在此注册，分值与音效由 config.js 管理。
       this.giftHandlers = {
         heart: gift => this._handleJoinOrCheer(gift),
-        rose: gift => this._handleChangeGender(gift),
+        rose: gift => this._handleChangeOutfit(gift),
         lollipop: gift => this._handleChangeAvatar(gift),
         firework: gift => this._handleCutInLine(gift),
         sunglasses: gift => this._handleTakeLead(gift),
@@ -307,7 +307,7 @@
         nickname: user.nickname,
         level: user.level,
         avatarIndex,
-        gender: Math.random() > 0.5 ? 'female' : 'male',
+        outfitIndex: 0,
         score: 0,
         remainingSec: 0,
         phaseOffset: Math.random() * Math.PI * 2,
@@ -421,14 +421,13 @@
         : `${user.nickname} 送出小心心×${count}，已加入排队`;
     }
 
-    _handleChangeGender({ user, participant, count, qIdx, joined }) {
-      if (count % 2 === 1) {
-        participant.gender = participant.gender === 'female' ? 'male' : 'female';
-      }
-      const genderText = participant.gender === 'female' ? '女生装扮🎀' : '男生装扮🧢';
-      this._feedback(participant, genderText, 'rose');
+    _handleChangeOutfit({ user, participant, count, qIdx, joined }) {
+      const { outfits } = this.config;
+      participant.outfitIndex = (participant.outfitIndex + count % outfits.length) % outfits.length;
+      const text = outfits[participant.outfitIndex].name;
+      this._feedback(participant, text, 'rose');
       const where = qIdx >= 0 || joined?.location === 'queue' ? '（排队中）' : '';
-      return `${user.nickname} 送出玫瑰×${count}，当前为${genderText}${where}`;
+      return `${user.nickname} 送出玫瑰×${count}，${text}${where}`;
     }
 
     _handleChangeAvatar({ user, participant, count, qIdx, joined }) {
