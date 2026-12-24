@@ -4,6 +4,8 @@ WORKDIR /opt/application
 
 COPY server/package.json server/douyin.js server/cloud.js ./
 
+RUN printf '#!/bin/sh\nexec node /opt/application/cloud.js\n' > /opt/application/run.sh && chmod +x /opt/application/run.sh
+
 EXPOSE 8000
 
-CMD ["node", "cloud.js"]
+CMD ["/opt/application/run.sh"]
