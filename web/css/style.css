@@ -200,42 +200,53 @@ body {
   font-size: 2.8cqw;
 }
 
+.gift-legend.racing {
+  grid-template-columns: auto repeat(4, 1fr);
+}
+
 .legend-item {
-  justify-content: flex-start;
-  gap: 0.35cqw;
-  font-size: 2.4cqw;
+  justify-content: center;
+  gap: 0.8cqw;
 }
 
 .legend-item strong {
   color: #397530;
-  font-size: 2.55cqw;
+  font-size: 3cqw;
 }
 
 .gift-legend > :first-child {
-  grid-row: span 2;
+  color: #a03927;
+}
+
+.legend-hint {
+  grid-column: 1 / -1;
   text-align: center;
-  color: #a03927;
+  font-size: 2.95cqw;
 }
 
-.gift-legend.racing {
-  grid-template-columns: auto 1fr;
-  line-height: 1.3;
+#giftNotice {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 0.7cqw 1cqw;
+  border-radius: 0 0 3cqw 3cqw;
+  background: #fff0ce;
+  color: #913a1c;
+  font-size: 2.9cqw;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.gift-legend.racing > :nth-child(odd) {
-  grid-row: auto;
-  color: #397530;
-}
-
-.gift-legend.racing > :nth-child(3) {
-  color: #a03927;
+#simCommentForm {
+  margin-bottom: 8px;
 }
 
 .legend-icon {
   display: inline-flex;
   justify-content: center;
-  width: 3.4cqw;
-  font-size: 3.3cqw;
+  width: 4.6cqw;
+  font-size: 4.6cqw;
   line-height: 1;
 }
 
@@ -243,13 +254,23 @@ body {
   opacity: var(--team-opacity, 1);
   bottom: 14%;
   align-items: center;
-  height: 18cqw;
-  padding: 1cqw 2cqw;
-  gap: 2cqw;
+  display: grid;
+  grid-template-columns: 36% 1fr;
+  padding: 1.5cqw 2cqw;
+  gap: 1.2cqw 2cqw;
+}
+
+.comment-tips {
+  grid-column: 1 / -1;
+  border-top: 0.3cqw solid #e5d9c9;
+  padding-top: 1cqw;
+  color: #397530;
+  text-align: center;
+  font-size: 3cqw;
 }
 
 .leader-box {
-  width: 34%;
+  min-width: 0;
   display: grid;
   grid-template-columns: 10cqw minmax(0, 1fr);
   gap: 1cqw;
@@ -268,7 +289,8 @@ body {
   height: 10cqw;
   border-radius: 50%;
   border: 0.6cqw solid #ffd166;
-  background: #fff3d1;
+  background: #fff3d1 no-repeat;
+  color: #ba7214;
   display: grid;
   place-items: center;
   font-size: 6cqw;
@@ -282,7 +304,6 @@ body {
 }
 
 .queue-box {
-  flex: 1;
   min-width: 0;
   padding-left: 2cqw;
   border-left: 0.3cqw solid #e5d9c9;

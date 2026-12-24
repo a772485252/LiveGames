@@ -300,7 +300,7 @@
       }
 
       items.sort((a, b) => a.y - b.y);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base, snapshot.race.phase !== 'idle');
       return hidden;
     }
 
@@ -350,7 +350,7 @@
       }
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base, true);
       return hidden;
     }
 
@@ -360,7 +360,7 @@
       const y = 576;
       const text = isRacing
         ? `后方还有 ${hidden} 名选手正在追赶 · 切椭圆看全程`
-        : `后方还有 ${hidden} 人在跑 · 送蓝色仙女棒插队或切椭圆看全员`;
+        : `后方还有 ${hidden} 人在跑 · 切椭圆看全员`;
 
       ctx.save();
       ctx.font = `800 22px ${P.FONT}`;

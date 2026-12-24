@@ -22,7 +22,7 @@
             </div>
             <div class="progress-row">
               <span id="lapLabel" class="lap-pill" hidden></span>
-              <span id="likePrompt">👍 点赞开赛</span>
+              <span id="likePrompt"></span>
               <div class="progress-track">
                 <div id="progressFill" class="progress-fill" style="width: 0%"></div>
               </div>
@@ -31,20 +31,22 @@
           </div>
 
           <div class="gift-legend" id="giftLegend"></div>
+          <div id="giftNotice" role="status" hidden></div>
         </section>
 
         <!-- 横向跑道下方的领队和排队名单 -->
         <aside class="team-strip">
           <div class="leader-box">
             <span class="leader-tag">领队</span>
-            <div id="leaderAvatar" class="leader-avatar">🐶</div>
+            <div id="leaderAvatar" class="leader-avatar">★</div>
             <div id="leaderName" class="leader-name">虚位以待</div>
           </div>
 
           <div class="queue-box">
-            <div class="queue-header">排队等候 · <span id="queueCount">0</span>人</div>
+            <div id="queueHeader"></div>
             <ul id="queueList" class="queue-list"></ul>
           </div>
+          <div class="comment-tips">发弹幕「找我」高亮自己 ·「跳」起跳 ·「加油」<span id="cheerEffect">助威</span></div>
         </aside>
       </div>
     </main>
@@ -73,7 +75,11 @@
       </div>
 
       <div class="sim-section">
-        <div class="sim-label">声音与免费弹幕互动</div>
+        <div class="sim-label">免费弹幕 · 加入、小猫、墨镜、原始款、跑步</div>
+        <form id="simCommentForm" class="sim-user-row">
+          <input id="simCommand" aria-label="弹幕指令" value="加入" maxlength="20" />
+          <button class="btn btn-soft" type="submit">发送弹幕</button>
+        </form>
         <div class="quick-btn-grid">
           <button id="btnToggleSfx" class="btn btn-soft">🔊 音效：开</button>
           <button id="btnToggleBgm" class="btn btn-soft">🥁 跑操节拍：关</button>

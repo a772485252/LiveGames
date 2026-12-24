@@ -12,7 +12,7 @@
     camera: {
       default: 'horizontal',
     },
-    // 横向镜头：固定近景（领跑位 + 4 道前 7 排），后排可送蓝色仙女棒插队入镜或切椭圆看全员
+    // 横向镜头：固定近景（领跑位 + 4 道前 7 排），切椭圆看全员
     horizontal: {
       trackTop: 680,
       trackHeight: 704,
@@ -45,19 +45,11 @@
       likeDurationSec: 2,
       freeMultiplier: 1.15,
       giftMultiplier: 1.5,
-      giftDurationSec: {
-        heart: 3,
-        rose: 3,
-        lollipop: 3,
-        pinwheel: 3,
-        firework: 3,
-        sunglasses: 15,
-      },
     },
     gameplay: {
       lanes: 4,
       maxRunners: 60,
-      giftDurationSec: 120,
+      inactiveSec: 300,
       lapDurationSec: 25,
       lapMeters: 400,
       maxVisibleQueue: 5,
@@ -86,7 +78,7 @@
         id: 'heart',
         sfx: 'join',
         name: '仙女棒',
-        actionLabel: '加入/续时',
+        boostSec: 2,
         icon: '🪄',
         wandColor: '#ff8daa',
       },
@@ -94,7 +86,7 @@
         id: 'rose',
         sfx: 'transform',
         name: '紫色仙女棒',
-        actionLabel: '换装',
+        boostSec: 2,
         icon: '🟣',
         wandColor: '#b68aff',
       },
@@ -102,15 +94,22 @@
         id: 'lollipop',
         sfx: 'transform',
         name: '绿色仙女棒',
-        actionLabel: '换动物',
+        boostSec: 2,
         icon: '🟢',
         wandColor: '#79d876',
+      },
+      mirror: {
+        id: 'mirror',
+        sfx: 'transform',
+        name: '魔法镜',
+        boostSec: 6,
+        icon: '🪞',
       },
       pinwheel: {
         id: 'pinwheel',
         sfx: 'transform',
         name: '黄色仙女棒',
-        actionLabel: '换载具',
+        actionLabel: '自行车', vehicle: 'bike',
         icon: '🟡',
         wandColor: '#ffd34e',
       },
@@ -118,7 +117,7 @@
         id: 'firework',
         sfx: 'firework',
         name: '蓝色仙女棒',
-        actionLabel: '插队',
+        actionLabel: '滑板', vehicle: 'skate',
         icon: '🔵',
         wandColor: '#68baff',
       },
@@ -157,7 +156,7 @@
     cycling: { cycleSec: 1.32, frames: 16, columns: 4, origin: [128, 246], accessoryScale: 0.88 },
     avatars: [
       {
-        id: 'shiba', name: '元气柴', emoji: '🐶',
+        id: 'shiba', name: '元气柴', command: '柴犬', emoji: '🐶',
         bikeSheet: { url: 'assets/sprites/shiba-bike.webp', pose: [139, 33, 0.21, 139, 126, 116, 80] },
         skateSheet: {
           url: 'assets/sprites/shiba-skate.webp', columns: 4,
@@ -214,7 +213,7 @@
         },
       },
       {
-        id: 'bunny', name: '蜜桃小兔', emoji: '🐰',
+        id: 'bunny', name: '蜜桃小兔', command: '小兔', emoji: '🐰',
         bikeSheet: { url: 'assets/sprites/bunny-bike.webp', pose: [128, 49, 0.22, 135, 128, 119, 88] },
         skateSheet: {
           url: 'assets/sprites/bunny-skate.webp', columns: 4,
@@ -267,7 +266,7 @@
         },
       },
       {
-        id: 'cat', name: '奶白小猫', emoji: '🐱',
+        id: 'cat', name: '奶白小猫', command: '小猫', emoji: '🐱',
         bikeSheet: { url: 'assets/sprites/cat-bike.webp', pose: [137, 36, 0.18, 140, 130, 123, 84] },
         skateSheet: {
           url: 'assets/sprites/cat-skate.webp', columns: 4,

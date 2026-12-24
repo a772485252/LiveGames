@@ -57,7 +57,7 @@
     const demoCount = (selfTest || cloudEventsUrl) ? 0 : config.gameplay.initialDemoRunners;
     for (let i = 0; i < demoCount; i++) {
       const name = config.demoNames[i % config.demoNames.length];
-      ui.emitGift('heart', {
+      ui.emitComment('加入', {
         id: `demo_${i + 1}`,
         nickname: name,
         avatar: '',

@@ -22,9 +22,12 @@
         progressFill: document.getElementById('progressFill'),
         progressPct: document.getElementById('progressPct'),
         giftLegend: document.getElementById('giftLegend'),
+        notice: document.getElementById('giftNotice'),
+        command: document.getElementById('simCommand'),
         leaderAvatar: document.getElementById('leaderAvatar'),
         leaderName: document.getElementById('leaderName'),
-        queueCount: document.getElementById('queueCount'),
+        queueHeader: document.getElementById('queueHeader'),
+        cheerEffect: document.getElementById('cheerEffect'),
         queueList: document.getElementById('queueList'),
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
@@ -43,7 +46,16 @@
         eventLog: document.getElementById('eventLog'),
       };
 
-      this._buildGiftPanels(false);
+      this.els.likePrompt.textContent = `👍 点赞开启 ${config.race.trackMeters} 米竞速`;
+      this.notices = [];
+      this.eventBus.on('gift:notice', gift => this._queueNotice(gift));
+      this.eventBus.on('sim:reset', () => {
+        this.notices.length = 0;
+        clearTimeout(this.noticeTimer);
+        this.noticeTimer = null;
+        this.els.notice.hidden = true;
+      });
+      this._buildGiftPanels('idle');
       this._bindEvents();
 
       this.eventBus.on('state:changed', ({ logText }) => {
@@ -63,11 +75,57 @@
       });
     }
 
-    _buildGiftPanels(racing) {
-      this.showingRaceGifts = racing;
+    _queueNotice(gift) {
+      const now = performance.now();
+      const pending = this.notices.find(n => n.user.id === gift.user.id && n.giftId === gift.giftId
+        && n.phase === gift.phase && Boolean(n.effect) === Boolean(gift.effect)
+        && now - n.started < 800);
+      if (pending) {
+        pending.count += gift.count;
+        pending.boost += gift.boost;
+        if (gift.effect !== '继续领跑') pending.effect = gift.effect;
+      } else {
+        this.notices.push({ ...gift, started: now });
+      }
+      if (!this.noticeTimer) this.noticeTimer = setTimeout(() => this._showNotice(), 800);
+    }
+
+    _showNotice() {
+      const el = this.els.notice;
+      const next = this.notices[0];
+      if (!next) {
+        el.hidden = true;
+        this.noticeTimer = null;
+        return;
+      }
+      const delay = next.started + 800 - performance.now();
+      if (delay > 0) {
+        this.noticeTimer = setTimeout(() => this._showNotice(), delay);
+        return;
+      }
+      el.hidden = false;
+      const { user, giftId, count, boost, effect } = this.notices.shift();
+      const name = Array.from(user.nickname).slice(0, 7).join('');
+      const label = this.config.gifts[giftId].name;
+      const result = boost ? `加速 +${boost}秒` : effect;
+      el.textContent = result ? `${name} · ${label} ×${count} · ${result}` : `感谢${name}送出的${label} ×${count}`;
+      // 高峰时合并积压的致谢，效果已在到达时逐条结算。
+      if (this.notices.length > 5) {
+        const extra = this.notices.splice(0, this.notices.length - 3);
+        const total = extra.reduce((sum, n) => sum + n.count, 0);
+        el.textContent = `${name} ${result || "感谢支持"} ×${count} · 另收到 ${total} 件，感谢大家！`;
+      }
+      this.noticeTimer = setTimeout(() => this._showNotice(), this.notices.length > 2 ? 1000 : 1800);
+    }
+
+    _buildGiftPanels(phase) {
+      this.giftPhase = phase;
+      const racing = phase === 'racing';
+      this.els.cheerEffect.textContent = racing ? '加速' : '助威';
       const race = this.config.race;
+      const gifts = phase === 'idle' || racing
+        ? Object.values(this.config.gifts).filter(g => Boolean(g.boostSec) === racing) : [];
       this.els.giftLegend.classList.toggle('racing', racing);
-      const gifts = Object.values(this.config.gifts);
       const icon = g => g.wandColor
         ? `<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true" stroke="#60402f" stroke-width="1.6" stroke-linejoin="round">
             <path d="M4 26L17 13l3 3L7 29z" fill="#ffd697"/>
@@ -75,23 +133,23 @@
             <path d="M6 5v6M3 8h6M25 23v6M22 26h6" stroke="${g.wandColor}" stroke-linecap="round" stroke-width="2.5"/>
           </svg>`
         : g.icon;
-      this.els.giftLegend.innerHTML = racing
-        ? `<span>免费 ×${race.freeMultiplier}</span><span>发「加油」+${race.cheerDurationSec}秒（冷却${race.cheerCooldownSec}秒） · 每${race.likesPerBoost}赞 +${race.likeDurationSec}秒</span>
-           <span>礼物 ×${race.giftMultiplier}</span><span>仙女棒（全色）+${race.giftDurationSec.heart}秒 · 能力药丸 +${race.giftDurationSec.sunglasses}秒</span>`
-        : `<span>每件<br>+${this.config.gameplay.giftDurationSec}秒</span>` + gifts
-        .map(
-          (g) =>
-            `<span class="legend-item"><span class="legend-icon">${icon(g)}</span>${g.name}<strong>${g.actionLabel}</strong></span>`
-        )
-        .join('');
+      const hint = racing
+        ? `发「加油」+${race.cheerDurationSec}秒（冷却${race.cheerCooldownSec}秒） · 每${race.likesPerBoost}赞 +${race.likeDurationSec}秒`
+        : '发「加入」免费跑操 · 发「小兔」「墨镜」换形象';
+      this.els.giftLegend.innerHTML = gifts.length
+        ? `<span>${racing ? '加速 ×' + race.giftMultiplier : '休闲礼物'}</span>` + gifts.map(g =>
+          `<span class="legend-item"><span class="legend-icon" role="img" aria-label="${g.name}">${icon(g)}</span><strong>${racing ? '+' + g.boostSec + '秒' : g.actionLabel}</strong></span>`
+        ).join('') + `<span class="legend-hint">${hint}</span>`
+        : `<span class="legend-hint">${phase === 'countdown' ? '准备起跑 · 开赛后发「加油」加速' : '本场已结束 · 即将恢复跑操'}</span>`;
 
+      this.els.simGiftButtons.parentElement.hidden = !gifts.length;
       this.els.simGiftButtons.innerHTML = gifts
         .map(
           (g, idx) => `
           <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
             <span class="gift-emoji">${icon(g)}</span>
             <span>${g.name}</span>
-            <span class="gift-desc">${racing ? `×${race.giftMultiplier} 加速${race.giftDurationSec[g.id]}秒` : g.actionLabel}</span>
+            <span class="gift-desc">${racing ? `×${race.giftMultiplier} 加速${g.boostSec}秒` : g.actionLabel}</span>
           </button>`
         )
         .join('');
@@ -127,6 +185,16 @@
         const on = sound.setBgmEnabled(!sound.bgmEnabled);
         this.els.btnToggleBgm.textContent = on ? '🥁 跑操节拍：开' : '🥁 跑操节拍：关';
         if (on) this.els.btnToggleSfx.textContent = '🔊 音效：开';
+      });
+
+      document.getElementById('simCommentForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const content = this.els.command.value.trim();
+        if (!content) return;
+        const user = this._resolveSimUser(content === '加入' ? 'join' : 'comment');
+        this.setCurrentSimUser(user.nickname);
+        this.emitComment(content, user);
+        this.els.command.select();
       });
 
       this.els.btnCmdFindMe.addEventListener('click', () => {
@@ -216,7 +284,7 @@
       const pool = runners.concat(queue);
       const existing = inputName ? pool.find((p) => p.nickname === inputName) : null;
 
-      // 只要昵称框有名字，所有礼物（含仙女棒续时）都作用于该观众
+      // 只要昵称框有名字，所有互动都作用于该观众
       if (existing) {
         return { id: existing.id, nickname: existing.nickname, avatar: '', level: existing.level };
       }
@@ -229,8 +297,8 @@
         };
       }
 
-      // 昵称框留空时：点仙女棒生成新人加入；点其他礼物随机挑一位老观众
-      if (giftId === 'heart' || pool.length === 0) {
+      // 昵称框留空时：发「加入」生成新人；其他互动随机挑一位老观众
+      if (giftId === 'join' || pool.length === 0) {
         const fresh = this._createRandomUser();
         return fresh;
       }
@@ -249,7 +317,7 @@
       for (let i = 0; i < count; i++) {
         const user = this._createRandomUser(usedNames);
         usedNames.add(user.nickname);
-        this.emitGift('heart', user);
+        this.emitComment('加入', user);
       }
     }
 
@@ -284,29 +352,36 @@
     syncHUD(snapshot) {
       this.hudDirty = false;
       const racing = snapshot.race.phase === 'racing';
-      if (racing !== this.showingRaceGifts) this._buildGiftPanels(racing);
+      const idle = snapshot.race.phase === 'idle';
+      if (snapshot.race.phase !== this.giftPhase) this._buildGiftPanels(snapshot.race.phase);
       const trackFull = snapshot.runners.length >= snapshot.maxRunners;
-      this.els.btnAddBatch.disabled = trackFull;
-      this.els.btnFillQueue.disabled = trackFull && snapshot.queue.length >= 6;
+      this.els.btnAddBatch.disabled = !idle || trackFull;
+      this.els.btnFillQueue.disabled = !idle || (trackFull && snapshot.queue.length >= 6);
       this.els.runnerCount.textContent = racing
         ? snapshot.race.rankings.length
         : `${snapshot.runners.length}/${snapshot.maxRunners}`;
       this.syncTiming(snapshot);
 
-      if (snapshot.leader) {
-        const av = this.config.avatars[snapshot.leader.avatarIndex] || this.config.avatars[0];
-        this.els.leaderAvatar.textContent = av.emoji;
-        this.els.leaderName.textContent = snapshot.leader.nickname;
-      } else {
-        this.els.leaderAvatar.textContent = this.config.avatars[0].emoji;
-        this.els.leaderName.textContent = '虚位以待';
+      this.els.leaderName.textContent = snapshot.leader?.nickname ?? '虚位以待';
+      const sheet = snapshot.leader && this.config.avatars[snapshot.leader.avatarIndex].runSheet;
+      // 离线版图集是内嵌数据，仅在动物变化时更新背景。
+      if (sheet !== this.leaderSheet) {
+        this.leaderSheet = sheet;
+        const avatar = this.els.leaderAvatar;
+        avatar.textContent = sheet ? '' : '★';
+        avatar.style.backgroundImage = sheet ? `url("${sheet.url}")` : '';
+        avatar.style.backgroundSize = sheet ? `${sheet.columns * 100}% auto` : '';
       }
 
-      this.els.queueCount.textContent = String(snapshot.queue.length);
       const visible = snapshot.queue.slice(0, this.config.gameplay.maxVisibleQueue);
       if (visible.length === 0) {
-        this.els.queueList.innerHTML = '<li class="queue-empty">暂无排队，送任意礼物加入</li>';
+        this.els.queueHeader.textContent = trackFull ? '跑道已满'
+          : `还有 ${snapshot.maxRunners - snapshot.runners.length} 个空位`;
+        const prompt = !idle ? '发「找我」点亮自己' : trackFull ? '发「加入」排队候场'
+          : snapshot.leader ? '发「加入」免费同跑' : '发「加入」成为首位领队';
+        this.els.queueList.innerHTML = `<li class="queue-empty">${prompt}</li>`;
       } else {
+        this.els.queueHeader.textContent = `排队等候 · ${snapshot.queue.length} 人`;
         this.els.queueList.innerHTML = visible
           .map(
             (q, i) => `

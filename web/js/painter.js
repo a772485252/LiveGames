@@ -42,15 +42,15 @@
   // ---------- 角色 ----------
 
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
-  function drawCharacter(ctx, item, config, elapsed) {
+  function drawCharacter(ctx, item, config, elapsed, raceActive) {
     const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
     const { runSheet: sheet, skateSheet, bikeSheet, wardrobe } = config.avatars[runner.avatarIndex];
     const { run, skate, bike, pawMasks } = images[runner.avatarIndex];
-    const vehicle = config.vehicles[runner.vehicleIndex].id;
+    const vehicle = raceActive ? 'run' : config.vehicles[runner.vehicleIndex].id;
     const skating = vehicle === 'skate' && skate.naturalWidth > 0;
     const cycling = vehicle === 'bike' && bike.naturalWidth > 0;
     const sprite = cycling ? bike : skating ? skate : run;
-    const outfit = config.outfits[runner.outfitIndex].id;
+    const outfit = raceActive ? 'plain' : config.outfits[runner.outfitIndex].id;
     const accessory = wardrobe[outfit];
     const { cell, size, anchors } = sheet;
     const columns = cycling ? config.cycling.columns : skating ? skateSheet.columns : sheet.columns;
@@ -107,18 +107,17 @@
       }
     }
 
-    const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
     const boost = item.boostKind;
-    if (boost || (runner.bubbleGift === 'firework' && age < 0.5)) {
+    if (boost) {
       const gift = boost === 'gift';
-      const strength = boost ? 0.8 + 0.2 * Math.sin(motionTime * 16) : 1 - age / 0.5;
+      const strength = 0.8 + 0.2 * Math.sin(motionTime * 16);
       const length = gift ? strength * 1.3 : strength;
       ctx.save();
-      if (boost) ctx.translate(0, -10 - jumpArc);
+      ctx.translate(0, -10 - jumpArc);
       ctx.rotate(heading);
       ctx.globalAlpha = strength;
-      ctx.strokeStyle = gift ? '#FFD45C' : boost ? '#BDEFFF' : '#FFF1AC';
-      ctx.lineWidth = gift ? 6 : boost ? 4 : 5;
+      ctx.strokeStyle = gift ? '#FFD45C' : '#BDEFFF';
+      ctx.lineWidth = gift ? 6 : 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = -1; i <= 1; i++) {
@@ -136,6 +135,9 @@
 
     if (facing === 1) ctx.scale(-1, 1);
     ctx.translate(0, -jumpArc);
+    if (cycling && runner.jumpTimer > 0) {
+      ctx.rotate(Math.sin(jumpProgress * Math.PI) * 0.32);
+    }
     if (skating) {
       if (runner.jumpTimer > 0) ctx.rotate(Math.sin(jumpProgress * Math.PI * 2) * 0.1);
       // 滑板尾迹
@@ -248,11 +250,11 @@
 
   // ---------- 名牌 / 气泡 / 横幅 ----------
 
-  function drawTeam(ctx, items, config, elapsed, base) {
+  function drawTeam(ctx, items, config, elapsed, base, raceActive) {
     const width = config.stage.width;
     for (const it of items) {
       it.scale = (it.scale ?? base) * (it.leader || (it.highlighted && it.r.finding) ? 1.12 : 1);
-      drawCharacter(ctx, it, config, elapsed);
+      drawCharacter(ctx, it, config, elapsed, raceActive);
     }
 
     const ordered = items.slice().sort(
@@ -632,7 +634,7 @@
       if (race.graceTimer !== null) {
         parts.push(`⏱ 收尾 ${Math.max(1, Math.ceil(race.graceTimer))}s`);
       }
-      if (!snapshot.runners.length) parts.push('送礼加入竞速');
+      if (!snapshot.runners.length) parts.push('送竞速礼物加入');
       const text = parts.join('   ');
       if (text) {
         ctx.font = `800 24px ${FONT}`;

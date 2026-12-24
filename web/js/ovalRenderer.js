@@ -15,6 +15,9 @@
       this.elapsed = 0;
       this.view = new Map(); // runnerId -> { row, lane } 仅用于平滑移动
       this.props = this._generateProps();
+      const gifts = Object.values(config.gifts);
+      this.casualGifts = gifts.filter(g => !g.boostSec);
+      this.raceGifts = gifts.filter(g => g.boostSec);
     }
 
     get innerCornerR() {
@@ -355,9 +358,12 @@
       const tips = [
         '发「找我」点亮自己的小动物',
         '发「跳一下」让自己的小动物起跳',
-        `任意礼物加入同跑，每件 +${this.config.gameplay.giftDurationSec} 秒`,
+        '发「加油」为自己的小动物助威',
+        '发「加入」免费跑操',
+        '发「柴犬」「小兔」「小猫」换角色',
+        '发「墨镜」「青蛙帽」换装，发「跑步」下车',
       ];
-      const isRaceActive = race && race.phase !== 'idle';
+      const isRaceActive = race.phase !== 'idle';
       let tipText = '';
       if (race.phase === 'countdown') {
         tipText = `🏁 发令倒计时 ${Math.max(1, Math.ceil(race.phaseTimer))}s`;
@@ -383,7 +389,7 @@
       if (leader) {
         P.drawCharacter(ctx, {
           x: -86, y: 241, r: leader, scale: 1.24, leader: true, highlighted: true,
-        }, this.config, this.elapsed);
+        }, this.config, this.elapsed, isRaceActive);
       }
       const textX = leader ? 77 : 0;
       P.roundRect(ctx, textX - 58, 108, 116, 34, 17);
@@ -402,7 +408,7 @@
         ctx.fillText(`排队 ${queue.length} 人`, textX, 216, 166);
         ctx.fillText(`下一位 ${P.shortLabel(queue[0].nickname, 4)}`, textX, 247, 166);
       } else {
-        ctx.fillText(leader ? '暂无排队' : '送仙女棒成为首位领队', textX, 222);
+        ctx.fillText(leader ? '暂无排队' : '发「加入」领跑', textX, 222);
       }
 
       // 3) 下段：两列图文礼物玩法表
@@ -412,11 +418,16 @@
       ctx.fillStyle = '#FFFDF7';
       ctx.font = `800 19px ${P.FONT}`;
       const racing = race.phase === 'racing';
+      if (isRaceActive && !racing) {
+        ctx.fillText('感谢大家参与', 0, 328);
+        ctx.restore();
+        return;
+      }
       const title = racing ? `⚡ 礼物 ×${this.config.race.giftMultiplier} · 时长可累加`
-        : `🐾 礼物玩法 · 每件 +${this.config.gameplay.giftDurationSec} 秒`;
+        : '休闲礼物 · 发「加入」免费同跑';
       ctx.fillText(title, 0, 328);
 
-      const gifts = Object.values(this.config.gifts);
+      const gifts = racing ? this.raceGifts : this.casualGifts;
       ctx.textAlign = 'left';
       for (let i = 0; i < gifts.length; i++) {
         const g = gifts[i];
@@ -431,7 +442,7 @@
         ctx.fillText(g.name, gx + 34, gy - 8, 108);
         ctx.fillStyle = '#B8432A';
         ctx.font = `700 16px ${P.FONT}`;
-        ctx.fillText(racing ? `加速 +${this.config.race.giftDurationSec[g.id]}秒` : g.actionLabel, gx + 34, gy + 14, 108);
+        ctx.fillText(racing ? `加速 +${g.boostSec}秒` : g.actionLabel, gx + 34, gy + 14, 108);
       }
 
       ctx.restore();
@@ -468,7 +479,7 @@
       }
 
       items.sort((a, b) => a.y - b.y);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base, snapshot.race.phase !== 'idle');
     }
 
     _drawRaceMarker(ctx, race) {
@@ -512,7 +523,7 @@
       }
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
-      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base, true);
     }
   }
 
