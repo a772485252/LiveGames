@@ -53,6 +53,7 @@
 - 选择虚拟角色，推送普通仙女棒 1 件。预期游戏显示角色昵称，后台日志显示 live_gift 转发 1 条。可继续用同一角色发送「找我」。点赞暂不改变游戏。
 - 按[数据开放说明](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/data-open-desc)对原始请求体验签。HEAD 返回 200，POST 接收数组。校验房间与请求头时间（允许偏差 5 分钟），用 sec_openid 识别用户，事件时间取 x-timestamp。按类型和 msg_id 在内存去重 10 分钟，最多 5 万条，重启清空。
 - 403 检查房间、消息类型和时钟，401 检查推送密钥，503 表示没有游戏连接。200 表示已处理该批次，重复、无效或未映射的条目会跳过。断线不补发，未接正式直播履约上报。
+- 抖音云部署：根目录 `Dockerfile` 启动 `server/cloud.js`（监听 `0.0.0.0:8000`，零外部依赖）。抖音云推送回调路径支持 `/live_data_callback` 与 `/api/live_data_callback`；游戏页面在本地打开（`web/index.html` 或 `live-demo.html`），通过 URL 参数 `?events=https://<抖音云域名>/api/events` 进行长轮询接收事件，自动以空场启动。环境变量支持 `TEST_ROOM_ID`、`TEST_GIFT_SECRET`、`TEST_COMMENT_SECRET`、`TEST_LIKE_SECRET`、`EVENTS_TOKEN`。
 
 ## 5. 前台内部事件
 - 模拟面板通过 `sim:fast-forward` 快进 30 秒，通过 `sim:reset` 重置全场。两者仅供本地使用。

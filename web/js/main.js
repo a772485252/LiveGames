@@ -31,9 +31,24 @@
     LiveApp.eventBus = eventBus;
     LiveApp.gameState = gameState;
 
+    const params = new URLSearchParams(location.search);
+    const rawEventsUrl = params.get('events');
+    let cloudEventsUrl = null;
+    if (rawEventsUrl) {
+      try {
+        const parsed = new URL(rawEventsUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          cloudEventsUrl = parsed.toString();
+        }
+      } catch {
+        cloudEventsUrl = null;
+      }
+    }
+
     const selfTest = location.origin === 'http://127.0.0.1:8788';
-    if (selfTest) LiveApp.connectSelfTest(eventBus);
-    const demoCount = selfTest ? 0 : config.gameplay.initialDemoRunners;
+    if (cloudEventsUrl) LiveApp.connectCloudEvents(eventBus, cloudEventsUrl);
+    else if (selfTest) LiveApp.connectSelfTest(eventBus);
+    const demoCount = (selfTest || cloudEventsUrl) ? 0 : config.gameplay.initialDemoRunners;
     for (let i = 0; i < demoCount; i++) {
       const name = config.demoNames[i % config.demoNames.length];
       ui.emitGift('heart', {
