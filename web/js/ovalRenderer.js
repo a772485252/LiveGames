@@ -13,12 +13,21 @@
       const { cx, cy } = this.cfg;
       this.panel = { left: cx - 180, right: cx + 180, top: cy - 280, bottom: cy + 220 };
       this.elapsed = 0;
-      this.view = new Map(); // runnerId -> { offset, lane } 仅用于平滑移动
+      this.view = new Map(); // runnerId -> { row, lane } 仅用于平滑移动
       this.props = this._generateProps();
     }
 
     get innerCornerR() {
       return this.cfg.cornerR - this.cfg.trackWidth;
+    }
+
+    get rowGap() {
+      return 1 / (Math.ceil(this.config.gameplay.maxRunners / this.laneCount) + 1);
+    }
+
+    get lapLength() {
+      const { halfW, halfH, cornerR, trackWidth } = this.cfg;
+      return 4 * (halfW + halfH - 2 * cornerR) + 2 * Math.PI * (cornerR - trackWidth / 2);
     }
 
     get laneCount() {
@@ -63,7 +72,14 @@
       const ctx = this.ctx;
       ctx.drawImage(background, 0, 0);
       this._drawScoreboard(ctx, snapshot);
-      this._drawRunners(ctx, snapshot, dtSec);
+      const race = snapshot.race;
+      if (race && race.phase === 'racing' && race.entries) {
+        this._drawRaceMarker(ctx, race);
+        this._drawRaceRunners(ctx, snapshot, dtSec);
+      } else {
+        this._drawRunners(ctx, snapshot, dtSec);
+      }
+      P.drawRaceOverlay(ctx, snapshot, this.config);
     }
 
     // 带圆弧的矩形操场：从左侧直道中点逆时针出发，后半圈中心对称。
@@ -76,7 +92,7 @@
       const rMid = this.innerCornerR + trackWidth / 2;
       const r = this.innerCornerR + (lane + 0.5) * (trackWidth / this.laneCount);
       const qArc = (Math.PI / 2) * rMid;
-      const halfLap = 2 * dy + 2 * dx + 2 * qArc;
+      const halfLap = this.lapLength / 2;
       const d = (p % 0.5) * 2 * halfLap;
 
       if (d < dy) {
@@ -334,22 +350,32 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // 1) 顶部免费弹幕互动轮播提示（第 5 圈冲刺时切换暖橙提醒）
+      // 1) 顶部免费弹幕互动轮播提示（竞速阶段切换暖橙提醒）
+      const race = snapshot.race;
       const tips = [
         '发「找我」点亮自己的小动物',
-        '发「跳一下」随机小动物起跳',
+        '发「跳一下」让自己的小动物起跳',
         `任意礼物加入同跑，每件 +${this.config.gameplay.giftDurationSec} 秒`,
       ];
-      const isSprint = snapshot.isFinalLap && !snapshot.lapBannerText;
-      const tipText = snapshot.lapBannerText
-        || (isSprint ? `🔥 第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈 · 最后一圈冲刺` : tips[Math.floor(this.elapsed / 4) % tips.length]);
+      const isRaceActive = race && race.phase !== 'idle';
+      let tipText = '';
+      if (race.phase === 'countdown') {
+        tipText = `🏁 发令倒计时 ${Math.max(1, Math.ceil(race.phaseTimer))}s`;
+      } else if (race.phase === 'racing') {
+        const cfg = this.config.race;
+        tipText = `×${cfg.freeMultiplier} · 加油 +${cfg.cheerDurationSec}秒 · 每${cfg.likesPerBoost}赞 +${cfg.likeDurationSec}秒`;
+      } else if (race.phase === 'podium') {
+        tipText = `🏆 颁奖中 · ${Math.max(1, Math.ceil(race.phaseTimer))}s 后恢复跑操`;
+      } else {
+        tipText = tips[Math.floor(this.elapsed / 4) % tips.length];
+      }
       P.roundRect(ctx, -w / 2 + 16, 16, w - 32, 48, 16);
-      ctx.fillStyle = isSprint ? '#FFE7D8' : '#EEF7E3';
+      ctx.fillStyle = isRaceActive ? '#FFE7D8' : '#EEF7E3';
       ctx.fill();
-      ctx.strokeStyle = isSprint ? '#FF9A76' : '#C9E4A8';
+      ctx.strokeStyle = isRaceActive ? '#FF9A76' : '#C9E4A8';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = isSprint ? '#9E3818' : '#386224';
+      ctx.fillStyle = isRaceActive ? '#9E3818' : '#386224';
       ctx.font = `800 20px ${P.FONT}`;
       ctx.fillText(tipText, 0, 41, w - 52);
 
@@ -376,7 +402,7 @@
         ctx.fillText(`排队 ${queue.length} 人`, textX, 216, 166);
         ctx.fillText(`下一位 ${P.shortLabel(queue[0].nickname, 4)}`, textX, 247, 166);
       } else {
-        ctx.fillText(leader ? '暂无排队' : '送 💗 成为首位领队', textX, 222);
+        ctx.fillText(leader ? '暂无排队' : '送仙女棒成为首位领队', textX, 222);
       }
 
       // 3) 下段：两列图文礼物玩法表
@@ -385,7 +411,10 @@
       ctx.fill();
       ctx.fillStyle = '#FFFDF7';
       ctx.font = `800 19px ${P.FONT}`;
-      ctx.fillText(`🐾 礼物玩法 · 每件 +${this.config.gameplay.giftDurationSec} 秒`, 0, 328);
+      const racing = race.phase === 'racing';
+      const title = racing ? `⚡ 礼物 ×${this.config.race.giftMultiplier} · 时长可累加`
+        : `🐾 礼物玩法 · 每件 +${this.config.gameplay.giftDurationSec} 秒`;
+      ctx.fillText(title, 0, 328);
 
       const gifts = Object.values(this.config.gifts);
       ctx.textAlign = 'left';
@@ -402,72 +431,87 @@
         ctx.fillText(g.name, gx + 34, gy - 8, 108);
         ctx.fillStyle = '#B8432A';
         ctx.font = `700 16px ${P.FONT}`;
-        ctx.fillText(g.actionLabel, gx + 34, gy + 14, 108);
+        ctx.fillText(racing ? `加速 +${this.config.race.giftDurationSec[g.id]}秒` : g.actionLabel, gx + 34, gy + 14, 108);
       }
 
       ctx.restore();
     }
 
-    _drawRunners(ctx, snapshot, dtSec) {
-      const lanes = snapshot.lanes;
-      const totalRunners = snapshot.runners.length;
-      if (totalRunners === 0) {
-        this.view.clear();
-        return;
-      }
-
-      const laneCount = lanes.length;
-      // 固定排距，领跑位于方阵正前方，队尾与领跑之间留空。
-      const rowGap = 1 / (Math.ceil(this.config.gameplay.maxRunners / laneCount) + 1);
+    _drawRunners(ctx, snapshot, dtSec, camera = null) {
       const lerp = Math.min(1, dtSec * 6.5);
-      const base = Math.min(0.78, this.cfg.trackWidth / laneCount / 96);
-      const lap = snapshot.lapProgressFloat || 0;
-
+      const base = camera ? camera.scale : this.cfg.runnerScale;
+      const gap = this.rowGap;
       const seen = new Set();
       const items = [];
-      for (let laneIdx = 0; laneIdx < laneCount; laneIdx++) {
-        const lane = lanes[laneIdx];
-        for (let pos = 0; pos < lane.length; pos++) {
-          const r = lane[pos];
-          const targetOffset = -pos * rowGap;
 
-          let v = this.view.get(r.id);
-          if (!v) {
-            v = { offset: targetOffset, lane: laneIdx };
-            this.view.set(r.id, v);
-          }
-          v.offset += (targetOffset - v.offset) * lerp;
-          v.lane += (laneIdx - v.lane) * lerp;
-          seen.add(r.id);
-
-          const pt = this._trackPoint(lap + v.offset, v.lane);
-          items.push({ r, ...pt, leader: false, highlighted: r.highlightTimer > 0 });
-        }
-      }
-
-      // 独立领跑位：在 4 道中线正前方领跑
-      if (snapshot.leader) {
-        const r = snapshot.leader;
-        const targetOffset = rowGap * 0.9;
-        const midLane = (laneCount - 1) / 2;
+      // 只平滑队列中的排号和道次，运镜时不追逐上一帧的屏幕坐标。
+      const add = (r, row, lane) => {
         let v = this.view.get(r.id);
         if (!v) {
-          v = { offset: targetOffset, lane: midLane };
+          v = { row, lane };
           this.view.set(r.id, v);
         }
-        v.offset += (targetOffset - v.offset) * lerp;
-        v.lane += (midLane - v.lane) * lerp;
+        v.row += (row - v.row) * lerp;
+        v.lane += (lane - v.lane) * lerp;
         seen.add(r.id);
 
-        const pt = this._trackPoint(lap + v.offset, v.lane);
-        items.push({ r, ...pt, leader: true, highlighted: true });
-      }
+        const pt = this._trackPoint(snapshot.lapProgressFloat - v.row * gap, v.lane);
+        if (camera) camera.project(pt);
+        const leader = r === snapshot.leader;
+        items.push({ r, ...pt, leader, highlighted: leader || r.highlightTimer > 0 });
+      };
+      snapshot.lanes.forEach((lane, i) => lane.forEach((r, row) => add(r, row, i)));
+      if (snapshot.leader) add(snapshot.leader, -0.9, (this.laneCount - 1) / 2);
 
       for (const id of this.view.keys()) {
         if (!seen.has(id)) this.view.delete(id);
       }
 
       items.sort((a, b) => a.y - b.y);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+    }
+
+    _drawRaceMarker(ctx, race) {
+      const { cx, cy, halfW, trackWidth } = this.cfg;
+      const finalLap = race.leaderDist >= race.trackMeters - this.config.gameplay.lapMeters;
+      P.drawBadge(ctx, cx - halfW + trackWidth / 2, cy + 78, finalLap ? '🏁 终点' : `起点 / ${this.config.gameplay.lapMeters}m`);
+    }
+
+    _drawRaceRunners(ctx, snapshot, dtSec, camera = null) {
+      const race = snapshot.race;
+      const lerp = Math.min(1, dtSec * 8);
+      const base = camera ? camera.scale : this.cfg.runnerScale;
+      const firstId = race.rankings[0]?.id || null;
+
+      const seen = new Set();
+      const items = [];
+      for (const entry of race.rankings) {
+        const { runner: r, boostKind } = entry;
+        const laneIdx = race.laneMap.get(r.id) ?? 0;
+        const targetProgress = entry.distanceM / this.config.gameplay.lapMeters;
+        let v = this.view.get(r.id);
+        if (!v) {
+          v = { row: 0, lane: laneIdx };
+          this.view.set(r.id, v);
+        }
+        v.lane += (laneIdx - v.lane) * lerp;
+        seen.add(r.id);
+
+        const pt = this._trackPoint(targetProgress, v.lane);
+        if (camera) camera.project(pt);
+        items.push({
+          r, boostKind,
+          ...pt,
+          leader: r.id === firstId,
+          highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
+        });
+      }
+
+      for (const id of this.view.keys()) {
+        if (!seen.has(id)) this.view.delete(id);
+      }
+
+      items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
       P.drawTeam(ctx, items, this.config, this.elapsed, base);
     }
   }

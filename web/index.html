@@ -19,17 +19,14 @@
             <div class="status-row">
               <div class="activity-title">校园跑操</div>
               <div class="runner-count"><span id="runnerCount">0/60</span>人同跑</div>
-              <div class="timer-pill" title="场上最早到点下场倒计时">
-                <span class="timer-label">最近下场</span>
-                <span id="timerText">--:--</span>
-              </div>
             </div>
             <div class="progress-row">
-              <span id="lapLabel" class="lap-pill">第 1 圈</span>
+              <span id="lapLabel" class="lap-pill" hidden></span>
+              <span id="likePrompt">👍 点赞开赛</span>
               <div class="progress-track">
                 <div id="progressFill" class="progress-fill" style="width: 0%"></div>
               </div>
-              <span id="progressPct" class="progress-pct">0%</span>
+              <span id="progressPct" class="progress-pct"></span>
             </div>
           </div>
 
@@ -82,6 +79,8 @@
           <button id="btnToggleBgm" class="btn btn-soft">🥁 跑操节拍：关</button>
           <button id="btnCmdFindMe" class="btn btn-soft">发「找我」点亮自己</button>
           <button id="btnCmdJump" class="btn btn-soft">发「跳一下」起跳</button>
+          <button id="btnCmdCheer" class="btn btn-soft">发「加油」助威</button>
+          <button id="btnSimLike" class="btn btn-soft">👍 点赞 +50</button>
         </div>
       </div>
 
@@ -114,6 +113,7 @@
   <script src="js/raceRound.js"></script>
   <script src="js/gameState.js"></script>
   <script src="js/painter.js"></script>
+  <script src="js/autoRenderer.js"></script>
   <script src="js/horizontalRenderer.js"></script>
   <script src="js/ovalRenderer.js"></script>
   <script src="js/ui.js"></script>

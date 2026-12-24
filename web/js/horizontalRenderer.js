@@ -19,6 +19,11 @@
       return this.config.gameplay.lanes;
     }
 
+    get rowStep() {
+      const { rightMargin, formationStartX, visibleCols } = this.cfg;
+      return (this.config.stage.width - rightMargin - formationStartX) / Math.max(1, visibleCols - 1);
+    }
+
     _generateProps() {
       const { width, height } = this.config.stage;
       const { trackTop, trackHeight } = this.cfg;
@@ -51,20 +56,31 @@
 
     render(snapshot, dtSec, background) {
       this.elapsed += dtSec;
-      const { width } = this.config.stage;
       const ctx = this.ctx;
       const lerp = Math.min(1, dtSec * 6.5);
-      // 固定近景：排头与领跑坐标恒定，不再随人数变化缩放抖动
-      const worldDist = this.cfg.leaderX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
+      // 固定近景：休闲按跑操圈数推进，竞速时摄像机跟随第一名
+      const race = snapshot.race;
+      const isRacing = race && race.phase === 'racing' && race.entries;
+      const worldDist = isRacing
+        ? this.cfg.leaderX + (race.leaderDist / this.config.gameplay.lapMeters) * this.cfg.lapLengthPx
+        : this.cfg.leaderX + snapshot.lapProgressFloat * this.cfg.lapLengthPx;
 
+      this.drawBackground(background, worldDist, isRacing ? race : null);
+      const hidden = isRacing
+        ? this._drawRaceRunners(ctx, snapshot, lerp)
+        : this._drawRunners(ctx, snapshot, lerp);
+      this._drawHiddenHint(ctx, hidden, isRacing);
+      P.drawRaceOverlay(ctx, snapshot, this.config);
+    }
+
+    drawBackground(background, worldDist, race, outerLaneFirst = false) {
+      const { width } = this.config.stage;
+      const ctx = this.ctx;
       const shift = (Math.round(worldDist) + width) % background.width;
       ctx.drawImage(background, shift - background.width, 0);
       if (shift < width) ctx.drawImage(background, shift, 0);
       this._drawScenery(ctx, worldDist);
-      this._drawTrack(ctx, worldDist);
-      const hidden = this._drawRunners(ctx, snapshot, lerp);
-      this._drawHiddenHint(ctx, hidden);
-      P.drawLapBanner(ctx, snapshot, width / 2, 494);
+      this._drawTrack(ctx, worldDist, race, outerLaneFirst);
     }
 
     _markerX(worldDist, offset) {
@@ -131,7 +147,7 @@
       ctx.fillRect(0, trackBottom - 14, width, 6);
     }
 
-    _drawTrack(ctx, worldDist) {
+    _drawTrack(ctx, worldDist, race, outerLaneFirst) {
       const { width } = this.config.stage;
       const { trackTop, trackHeight } = this.cfg;
       const lanes = this.laneCount;
@@ -149,24 +165,29 @@
       }
       ctx.restore();
 
+      const { lapMeters } = this.config.gameplay;
+      const metersAt = x => Math.round((worldDist - x) * lapMeters / this.cfg.lapLengthPx);
       for (let i = 1; i < 4; i++) {
         const x = this._markerX(worldDist, this.cfg.lapLengthPx * i / 4);
+        if (race && metersAt(x) < 0) continue;
         if (x > -100 && x < width + 100) {
           ctx.fillStyle = 'rgba(255, 253, 247, 0.35)';
           ctx.fillRect(x - 3, trackTop + 14, 6, trackHeight - 28);
           ctx.fillStyle = '#A97852';
           ctx.fillRect(x - 4, trackTop - 40, 8, 34);
-          P.drawBadge(ctx, x, trackTop - 52, `${this.config.gameplay.lapMeters * i / 4}m`);
+          P.drawBadge(ctx, x, trackTop - 52, `${race ? metersAt(x) : lapMeters * i / 4}m`);
         }
       }
 
       const startX = this._markerX(worldDist, 0);
       if (startX > -160 && startX < width + 160) {
-        this._drawFinishLine(ctx, startX);
+        const meters = metersAt(startX);
+        this._drawFinishLine(ctx, startX, !race ? '起 / 终点'
+          : meters === race.trackMeters ? '🏁 终点' : meters ? `${meters}m` : '起跑', outerLaneFirst);
       }
     }
 
-    _drawFinishLine(ctx, x) {
+    _drawFinishLine(ctx, x, label, outerLaneFirst) {
       const { trackTop, trackHeight } = this.cfg;
       const lanes = this.laneCount;
       const trackBottom = trackTop + trackHeight;
@@ -191,7 +212,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < lanes; i++) {
-        ctx.fillText(String(i + 1), x + 48, trackTop + laneH * (i + 0.5) + 2);
+        ctx.fillText(String(outerLaneFirst ? lanes - i : i + 1), x + 48, trackTop + laneH * (i + 0.5) + 2);
       }
 
       // 起终点旗杆与横幅
@@ -210,13 +231,13 @@
       ctx.stroke();
       ctx.fillStyle = P.CREAM;
       ctx.font = `800 22px ${P.FONT}`;
-      ctx.fillText('起 / 终点', x, poleTop - 30);
+      ctx.fillText(label, x, poleTop - 30);
       ctx.restore();
     }
 
     _drawRunners(ctx, snapshot, lerp) {
       const { width } = this.config.stage;
-      const { trackTop, trackHeight, leaderX, formationStartX, rightMargin, visibleCols } = this.cfg;
+      const { trackTop, trackHeight, leaderX, formationStartX, visibleCols } = this.cfg;
       const lanes = snapshot.lanes;
       const laneCount = lanes.length;
       if (!snapshot.runners.length) {
@@ -225,7 +246,7 @@
       }
 
       const laneH = trackHeight / laneCount;
-      const step = (width - rightMargin - formationStartX) / Math.max(1, visibleCols - 1);
+      const step = this.rowStep;
       const base = 0.88;
 
       const seen = new Set();
@@ -283,11 +304,63 @@
       return hidden;
     }
 
-    _drawHiddenHint(ctx, hidden) {
+    _drawRaceRunners(ctx, snapshot, lerp) {
+      const { width } = this.config.stage;
+      const { trackTop, trackHeight, leaderX, lapLengthPx } = this.cfg;
+      const race = snapshot.race;
+      const laneCount = snapshot.lanes.length;
+      const laneH = trackHeight / laneCount;
+      const pxPerMeter = lapLengthPx / this.config.gameplay.lapMeters;
+      const firstId = race.rankings[0]?.id || null;
+      const base = 0.88;
+
+      const seen = new Set();
+      const items = [];
+      let hidden = 0;
+
+      for (const entry of race.rankings) {
+        const { runner: r, boostKind } = entry;
+        const laneIdx = race.laneMap.get(r.id) ?? 0;
+        const tx = leaderX + (race.leaderDist - entry.distanceM) * pxPerMeter;
+        const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
+        let v = this.view.get(r.id);
+        if (!v) {
+          v = { x: tx, y: ty };
+          this.view.set(r.id, v);
+        }
+        v.x = entry.finished ? tx : v.x + (tx - v.x) * lerp;
+        v.y += (ty - v.y) * lerp;
+        seen.add(r.id);
+
+        if (v.x > width + 110) {
+          hidden++;
+          continue;
+        }
+        items.push({
+          r, boostKind,
+          x: v.x,
+          y: v.y,
+          leader: r.id === firstId,
+          highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
+        });
+      }
+
+      for (const id of this.view.keys()) {
+        if (!seen.has(id)) this.view.delete(id);
+      }
+
+      items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
+      P.drawTeam(ctx, items, this.config, this.elapsed, base);
+      return hidden;
+    }
+
+    _drawHiddenHint(ctx, hidden, isRacing = false) {
       if (hidden <= 0) return;
       const { width } = this.config.stage;
       const y = 576;
-      const text = `后方还有 ${hidden} 人在跑 · 送礼花插队入镜或切椭圆看全员`;
+      const text = isRacing
+        ? `后方还有 ${hidden} 名选手正在追赶 · 切椭圆看全程`
+        : `后方还有 ${hidden} 人在跑 · 送蓝色仙女棒插队或切椭圆看全员`;
 
       ctx.save();
       ctx.font = `800 22px ${P.FONT}`;

@@ -109,23 +109,20 @@ body {
 .status-row,
 .progress-row,
 .gift-legend,
-.legend-item,
-.timer-pill {
+.legend-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .activity-title,
-#runnerCount,
-#timerText {
+#runnerCount {
   font-size: 4.2cqw;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
 .runner-count,
-.timer-label,
 .queue-empty {
   color: var(--ink-muted);
 }
@@ -135,12 +132,9 @@ body {
   color: #397530;
 }
 
-.timer-pill {
-  gap: 1cqw;
-}
-
 .progress-row {
-  margin-top: 1cqw;
+  font-size: 3.6cqw;
+  margin-top: 1.2cqw;
   gap: 2cqw;
 }
 
@@ -152,9 +146,23 @@ body {
   color: #395f25;
 }
 
-.lap-pill.sprint {
+.lap-pill {
   background: #ffe3d3;
   color: #a33818;
+}
+
+#likePrompt,
+#likePrompt:not([hidden]) ~ .progress-pct {
+  color: #a33818;
+  font-weight: 800;
+}
+
+#likePrompt:not([hidden]) + .progress-track .progress-fill {
+  background: linear-gradient(90deg, #ffbd54, #ff7a59);
+}
+
+#likePrompt:not([hidden]) + .progress-track .progress-fill::after {
+  display: none;
 }
 
 .progress-track {
@@ -186,30 +194,53 @@ body {
 .gift-legend {
   display: grid;
   grid-template-columns: auto repeat(3, 1fr);
-  gap: 0.3cqw 2cqw;
-  padding: 0.6cqw 2cqw;
+  gap: 0.45cqw 1cqw;
+  padding: 0.65cqw 1.4cqw;
   border-radius: 3cqw;
   font-size: 2.8cqw;
 }
 
 .legend-item {
   justify-content: flex-start;
-  gap: 0.55cqw;
+  gap: 0.35cqw;
+  font-size: 2.4cqw;
+}
+
+.legend-item strong {
+  color: #397530;
+  font-size: 2.55cqw;
 }
 
 .gift-legend > :first-child {
   grid-row: span 2;
+  text-align: center;
+  color: #a03927;
+}
+
+.gift-legend.racing {
+  grid-template-columns: auto 1fr;
+  line-height: 1.3;
+}
+
+.gift-legend.racing > :nth-child(odd) {
+  grid-row: auto;
+  color: #397530;
+}
+
+.gift-legend.racing > :nth-child(3) {
   color: #a03927;
 }
 
 .legend-icon {
-  width: 4.2cqw;
-  text-align: center;
-  font-size: 3.4cqw;
+  display: inline-flex;
+  justify-content: center;
+  width: 3.4cqw;
+  font-size: 3.3cqw;
   line-height: 1;
 }
 
 .team-strip {
+  opacity: var(--team-opacity, 1);
   bottom: 14%;
   align-items: center;
   height: 18cqw;

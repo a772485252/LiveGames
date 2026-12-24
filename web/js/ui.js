@@ -17,8 +17,8 @@
         btnHidePanel: document.getElementById('btnHidePanel'),
         btnShowPanel: document.getElementById('btnShowPanel'),
         runnerCount: document.getElementById('runnerCount'),
-        timerText: document.getElementById('timerText'),
         lapLabel: document.getElementById('lapLabel'),
+        likePrompt: document.getElementById('likePrompt'),
         progressFill: document.getElementById('progressFill'),
         progressPct: document.getElementById('progressPct'),
         giftLegend: document.getElementById('giftLegend'),
@@ -33,6 +33,8 @@
         btnToggleBgm: document.getElementById('btnToggleBgm'),
         btnCmdFindMe: document.getElementById('btnCmdFindMe'),
         btnCmdJump: document.getElementById('btnCmdJump'),
+        btnCmdCheer: document.getElementById('btnCmdCheer'),
+        btnSimLike: document.getElementById('btnSimLike'),
         btnAddBatch: document.getElementById('btnAddBatch'),
         btnFillQueue: document.getElementById('btnFillQueue'),
         btnFastForward: document.getElementById('btnFastForward'),
@@ -41,8 +43,7 @@
         eventLog: document.getElementById('eventLog'),
       };
 
-      this._buildGiftLegend();
-      this._buildSimulatorButtons();
+      this._buildGiftPanels(false);
       this._bindEvents();
 
       this.eventBus.on('state:changed', ({ logText }) => {
@@ -53,31 +54,44 @@
 
       this.eventBus.on('camera:changed', (camera) => {
         const cols = this.config.horizontal.visibleCols;
-        this.els.btnCamera.textContent = camera === 'oval'
-          ? '镜头：椭圆全景（全员）· 按 V 切换'
-          : `镜头：横向近景（领跑 + 前 ${cols} 排）· 按 V 切换`;
+        const label = {
+          auto: '自动运镜',
+          horizontal: `横向近景（领跑 + 前 ${cols} 排）`,
+          oval: '椭圆全景（全员）',
+        };
+        this.els.btnCamera.textContent = `镜头：${label[camera]} · 按 V 切换`;
       });
     }
 
-    _buildGiftLegend() {
+    _buildGiftPanels(racing) {
+      this.showingRaceGifts = racing;
+      const race = this.config.race;
+      this.els.giftLegend.classList.toggle('racing', racing);
       const gifts = Object.values(this.config.gifts);
-      this.els.giftLegend.innerHTML = `<span>每件+${this.config.gameplay.giftDurationSec}秒</span>` + gifts
+      const icon = g => g.wandColor
+        ? `<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true" stroke="#60402f" stroke-width="1.6" stroke-linejoin="round">
+            <path d="M4 26L17 13l3 3L7 29z" fill="#ffd697"/>
+            <path d="M17 2l5 5 7-1-3 7 3 6-7-1-5 5-1-7-7-3 7-4z" fill="${g.wandColor}"/>
+            <path d="M6 5v6M3 8h6M25 23v6M22 26h6" stroke="${g.wandColor}" stroke-linecap="round" stroke-width="2.5"/>
+          </svg>`
+        : g.icon;
+      this.els.giftLegend.innerHTML = racing
+        ? `<span>免费 ×${race.freeMultiplier}</span><span>发「加油」+${race.cheerDurationSec}秒（冷却${race.cheerCooldownSec}秒） · 每${race.likesPerBoost}赞 +${race.likeDurationSec}秒</span>
+           <span>礼物 ×${race.giftMultiplier}</span><span>仙女棒（全色）+${race.giftDurationSec.heart}秒 · 能力药丸 +${race.giftDurationSec.sunglasses}秒</span>`
+        : `<span>每件<br>+${this.config.gameplay.giftDurationSec}秒</span>` + gifts
         .map(
           (g) =>
-            `<span class="legend-item"><span class="legend-icon">${g.icon}</span><span>${g.actionLabel}</span></span>`
+            `<span class="legend-item"><span class="legend-icon">${icon(g)}</span>${g.name}<strong>${g.actionLabel}</strong></span>`
         )
         .join('');
-    }
 
-    _buildSimulatorButtons() {
-      const gifts = Object.values(this.config.gifts);
       this.els.simGiftButtons.innerHTML = gifts
         .map(
           (g, idx) => `
           <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
-            <span class="gift-emoji">${g.icon}</span>
+            <span class="gift-emoji">${icon(g)}</span>
             <span>${g.name}</span>
-            <span class="gift-desc">${g.actionLabel} (+${g.score}分)</span>
+            <span class="gift-desc">${racing ? `×${race.giftMultiplier} 加速${race.giftDurationSec[g.id]}秒` : g.actionLabel}</span>
           </button>`
         )
         .join('');
@@ -121,6 +135,14 @@
 
       this.els.btnCmdJump.addEventListener('click', () => {
         this.emitComment('跳一下', this._resolveSimUser('comment'));
+      });
+
+      this.els.btnCmdCheer.addEventListener('click', () => {
+        this.emitComment('加油', this._resolveSimUser('comment'));
+      });
+
+      this.els.btnSimLike.addEventListener('click', () => {
+        this.emitLike(50, this._resolveSimUser('like'));
       });
 
       this.els.btnAddBatch.addEventListener('click', () => {
@@ -175,6 +197,15 @@
       });
     }
 
+    emitLike(count, user) {
+      this.eventBus.emit('interaction', {
+        type: 'like',
+        count,
+        user,
+        timestamp: Date.now(),
+      });
+    }
+
     setCurrentSimUser(nickname) {
       this.els.simUserInput.value = nickname || '';
     }
@@ -185,7 +216,7 @@
       const pool = runners.concat(queue);
       const existing = inputName ? pool.find((p) => p.nickname === inputName) : null;
 
-      // 只要昵称框有名字，所有礼物（含小心心续时）都作用于该观众
+      // 只要昵称框有名字，所有礼物（含仙女棒续时）都作用于该观众
       if (existing) {
         return { id: existing.id, nickname: existing.nickname, avatar: '', level: existing.level };
       }
@@ -198,7 +229,7 @@
         };
       }
 
-      // 昵称框留空时：点小心心生成新人加入；点其他礼物随机挑一位老观众
+      // 昵称框留空时：点仙女棒生成新人加入；点其他礼物随机挑一位老观众
       if (giftId === 'heart' || pool.length === 0) {
         const fresh = this._createRandomUser();
         return fresh;
@@ -252,10 +283,14 @@
 
     syncHUD(snapshot) {
       this.hudDirty = false;
+      const racing = snapshot.race.phase === 'racing';
+      if (racing !== this.showingRaceGifts) this._buildGiftPanels(racing);
       const trackFull = snapshot.runners.length >= snapshot.maxRunners;
       this.els.btnAddBatch.disabled = trackFull;
       this.els.btnFillQueue.disabled = trackFull && snapshot.queue.length >= 6;
-      this.els.runnerCount.textContent = `${snapshot.runners.length}/${snapshot.maxRunners}`;
+      this.els.runnerCount.textContent = racing
+        ? snapshot.race.rankings.length
+        : `${snapshot.runners.length}/${snapshot.maxRunners}`;
       this.syncTiming(snapshot);
 
       if (snapshot.leader) {
@@ -285,21 +320,29 @@
     }
 
     syncTiming(snapshot) {
-      this.els.lapLabel.textContent = snapshot.isFinalLap
-        ? `🔥 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 冲刺`
-        : `第 ${snapshot.lapInRound}/${snapshot.lapsPerRound} 圈`;
-      this.els.lapLabel.classList.toggle('sprint', Boolean(snapshot.isFinalLap));
-      this.els.progressFill.style.width = `${snapshot.progressPct}%`;
-      this.els.progressPct.textContent = `${snapshot.progressPct}%`;
-
-      if (snapshot.nextExitSec === null) {
-        this.els.timerText.textContent = '--:--';
-      } else {
-        const sec = Math.max(0, snapshot.nextExitSec);
-        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-        const ss = String(sec % 60).padStart(2, '0');
-        this.els.timerText.textContent = `${mm}:${ss}`;
+      const race = snapshot.race;
+      this.els.likePrompt.hidden = race.phase !== 'idle';
+      this.els.lapLabel.hidden = race.phase === 'idle';
+      if (race.phase !== 'idle') {
+        if (race.phase === 'countdown') {
+          this.els.lapLabel.textContent = `🏁 发令 ${Math.max(1, Math.ceil(race.phaseTimer))}s`;
+          this.els.progressFill.style.width = '100%';
+          this.els.progressPct.textContent = `已满 ${race.triggerLikes} 赞`;
+        } else if (race.phase === 'racing') {
+          const pct = Math.min(100, Math.round((race.leaderDist / race.trackMeters) * 100));
+          this.els.lapLabel.textContent = `⚡ ${race.trackMeters}米竞速`;
+          this.els.progressFill.style.width = `${pct}%`;
+          this.els.progressPct.textContent = `${Math.floor(race.leaderDist)}m`;
+        } else {
+          this.els.lapLabel.textContent = `🏆 颁奖 ${Math.max(1, Math.ceil(race.phaseTimer))}s`;
+          this.els.progressFill.style.width = '100%';
+          this.els.progressPct.textContent = '完赛';
+        }
+        return;
       }
+
+      this.els.progressFill.style.width = `${race.likes / race.triggerLikes * 100}%`;
+      this.els.progressPct.textContent = `还差 ${race.triggerLikes - race.likes} 赞`;
     }
 
     _appendLog(text) {

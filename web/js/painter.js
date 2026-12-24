@@ -3,7 +3,7 @@
 
   const LiveApp = (global.LiveApp = global.LiveApp || {});
 
-  // 两种镜头共用的绘制工具：角色、名牌、气泡、场景小物件，保证画风统一
+  // 各镜头共用角色、名牌、气泡和场景小物件。
   const INK = '#4A3428';
   const CREAM = '#FFFDF7';
   const FONT = '"PingFang SC", "Microsoft YaHei", sans-serif';
@@ -80,7 +80,7 @@
     const footY = skating ? 22 : 34;
     const jumpProgress = runner.jumpTimer > 0 ? 1 - Math.min(1, runner.jumpTimer / 0.75) : 0;
     const jumpArc = runner.jumpTimer > 0 ? Math.sin(jumpProgress * Math.PI) * 30 : 0;
-    const shadowLift = jumpArc + Math.max(0, stride) * 8;
+    const shadowLift = jumpArc + Math.max(0, stride) * 4;
     // 名牌以整格高度避让，避免跟随步伐上下抖动。
     const ratio = size / cell;
     item.plateBottom = Math.round(y + (footY - size - jumpArc) * scale);
@@ -108,18 +108,22 @@
     }
 
     const age = config.gameplay.bubbleDurationSec - runner.bubbleTimer;
-    if (runner.bubbleGift === 'firework' && age < 0.5) {
-      const burst = 1 - age / 0.5;
+    const boost = item.boostKind;
+    if (boost || (runner.bubbleGift === 'firework' && age < 0.5)) {
+      const gift = boost === 'gift';
+      const strength = boost ? 0.8 + 0.2 * Math.sin(motionTime * 16) : 1 - age / 0.5;
+      const length = gift ? strength * 1.3 : strength;
       ctx.save();
+      if (boost) ctx.translate(0, -10 - jumpArc);
       ctx.rotate(heading);
-      ctx.globalAlpha = burst;
-      ctx.strokeStyle = '#FFF1AC';
-      ctx.lineWidth = 5;
+      ctx.globalAlpha = strength;
+      ctx.strokeStyle = gift ? '#FFD45C' : boost ? '#BDEFFF' : '#FFF1AC';
+      ctx.lineWidth = gift ? 6 : boost ? 4 : 5;
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = -1; i <= 1; i++) {
         ctx.moveTo(-24, 12 * i);
-        ctx.lineTo(-36 - (i === 0 ? 50 : 30) * burst, 12 * i);
+        ctx.lineTo(-36 - (i === 0 ? 50 : 30) * length, 12 * i);
       }
       ctx.stroke();
       ctx.restore();
@@ -247,7 +251,7 @@
   function drawTeam(ctx, items, config, elapsed, base) {
     const width = config.stage.width;
     for (const it of items) {
-      it.scale = it.leader || (it.highlighted && it.r.finding) ? base * 1.12 : base;
+      it.scale = (it.scale ?? base) * (it.leader || (it.highlighted && it.r.finding) ? 1.12 : 1);
       drawCharacter(ctx, it, config, elapsed);
     }
 
@@ -384,34 +388,6 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y + 1);
-  }
-
-  function drawLapBanner(ctx, snapshot, cx, cy) {
-    if (!snapshot.lapBannerText || snapshot.lapBannerTimer <= 0) return;
-    const alpha = snapshot.lapBannerTimer < 0.6 ? snapshot.lapBannerTimer / 0.6 : 1;
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.font = `800 32px ${FONT}`;
-    const w = Math.max(320, ctx.measureText(snapshot.lapBannerText).width + 76);
-    const h = 68;
-
-    roundRect(ctx, cx - w / 2, cy - h / 2 + 6, w, h, 999);
-    ctx.fillStyle = 'rgba(74, 52, 40, 0.16)';
-    ctx.fill();
-
-    roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 999);
-    ctx.fillStyle = 'rgba(255, 252, 244, 0.97)';
-    ctx.fill();
-    ctx.strokeStyle = '#FF7A59';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    ctx.fillStyle = INK;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(snapshot.lapBannerText, cx, cy + 2);
-    ctx.restore();
   }
 
   function drawBadge(ctx, x, y, text) {
@@ -588,6 +564,147 @@
     ctx.restore();
   }
 
+  function drawRaceOverlay(ctx, snapshot, config) {
+    const race = snapshot.race;
+    if (!race || race.phase === 'idle') return;
+    const { width } = config.stage;
+    const cx = width / 2;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (race.phase === 'countdown') {
+      const sec = Math.max(1, Math.ceil(race.phaseTimer));
+      const boxW = 680;
+      const boxH = 148;
+      const top = 472;
+      roundRect(ctx, cx - boxW / 2, top + 6, boxW, boxH, 32);
+      ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
+      ctx.fill();
+      roundRect(ctx, cx - boxW / 2, top, boxW, boxH, 32);
+      ctx.fillStyle = '#FFFBEF';
+      ctx.fill();
+      ctx.strokeStyle = '#FF7A59';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.fillStyle = '#FF7A59';
+      ctx.font = `900 44px ${FONT}`;
+      ctx.fillText(`🏁 ${race.trackMeters} 米竞速 · 倒计时 ${sec}`, cx, top + 56);
+      ctx.fillStyle = INK;
+      ctx.font = `800 24px ${FONT}`;
+      ctx.fillText('开跑后，发「加油」、点赞或送礼加速！', cx, top + 108);
+      ctx.restore();
+      return;
+    }
+
+    // 全员同时冲线会直接进入颁奖，用比赛时钟让彩带跨阶段连续播放。
+    const winner = race.rankings[0];
+    if (winner?.finished) {
+      const podiumAge = race.phase === 'podium' ? config.race.podiumSec - race.phaseTimer : 0;
+      const t = (race.elapsed - winner.timeSec + podiumAge) / 1.6;
+      if (t < 1) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+        const colors = ['#FFD166', '#FF7A59', '#87DBBF', CREAM];
+        for (let i = 0; i < 48; i++) {
+          const side = i % 2 ? 1 : -1;
+          const x = cx + side * (470 - (120 + i * 37 % 460) * t);
+          const y = 870 - (620 + i * 73 % 550) * t + 1070 * t * t;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(i + side * t * 10);
+          ctx.fillStyle = colors[(i + Math.floor(i / 4)) % colors.length];
+          ctx.fillRect(-5, -11, 10, 22);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+
+    if (race.phase === 'racing') {
+      const top3 = race.rankings.slice(0, 3);
+      const medals = ['🥇', '🥈', '🥉'];
+      const parts = top3.map((item, idx) =>
+        `${medals[idx]} ${shortLabel(item.nickname, 5)} ${item.finished ? '已冲线' : Math.floor(item.distanceM) + 'm'}`
+      );
+      if (race.graceTimer !== null) {
+        parts.push(`⏱ 收尾 ${Math.max(1, Math.ceil(race.graceTimer))}s`);
+      }
+      if (!snapshot.runners.length) parts.push('送礼加入竞速');
+      const text = parts.join('   ');
+      if (text) {
+        ctx.font = `800 24px ${FONT}`;
+        const w = Math.min(width - 72, Math.max(460, ctx.measureText(text).width + 56));
+        const y = 492;
+        roundRect(ctx, cx - w / 2, y - 28, w, 56, 999);
+        ctx.fillStyle = 'rgba(74, 52, 40, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = '#FFD166';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = CREAM;
+        ctx.fillText(text, cx, y + 1, w - 36);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (race.phase === 'podium') {
+      const boxW = 760;
+      const boxH = 440;
+      const top = 660;
+      roundRect(ctx, cx - boxW / 2, top + 10, boxW, boxH, 36);
+      ctx.fillStyle = 'rgba(74, 52, 40, 0.24)';
+      ctx.fill();
+      roundRect(ctx, cx - boxW / 2, top, boxW, boxH, 36);
+      ctx.fillStyle = 'rgba(255, 251, 239, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.fillStyle = INK;
+      ctx.font = `900 40px ${FONT}`;
+      ctx.fillText(`🏆 ${race.trackMeters} 米竞速颁奖台`, cx, top + 58);
+
+      const top3 = race.rankings.slice(0, 3);
+      const medals = ['🥇 冠军', '🥈 亚军', '🥉 季军'];
+      const rowColors = ['#FFF2CC', '#F2F4F8', '#FCE8DC'];
+      for (let i = 0; i < top3.length; i++) {
+        const item = top3[i];
+        const av = config.avatars[item.avatarIndex] || config.avatars[0];
+        const ry = top + 114 + i * 86;
+        roundRect(ctx, cx - 320, ry, 640, 72, 20);
+        ctx.fillStyle = rowColors[i];
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(74, 52, 40, 0.16)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = INK;
+        ctx.font = `900 26px ${FONT}`;
+        ctx.fillText(`${medals[i]}  ${av.emoji} ${shortLabel(item.nickname, 8)}`, cx - 294, ry + 37, 420);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#B8432A';
+        ctx.font = `800 24px ${FONT}`;
+        const result = item.finished && item.timeSec !== null
+          ? `${item.timeSec.toFixed(1)} 秒冲线`
+          : `${Math.round(item.distanceM)}m`;
+        ctx.fillText(result, cx + 294, ry + 37);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7D6455';
+      ctx.font = `800 24px ${FONT}`;
+      ctx.fillText(`${Math.max(1, Math.ceil(race.phaseTimer))} 秒后恢复校园跑操`, cx, top + boxH - 36);
+      ctx.restore();
+    }
+  }
+
   // 可复现的伪随机，保证每次刷新草地点缀一致
   function seededRandom(seed) {
     let s = seed;
@@ -605,7 +722,7 @@
     drawCharacter,
     drawTeam,
     shortLabel,
-    drawLapBanner,
+    drawRaceOverlay,
     drawBadge,
     drawTuft,
     drawFlower,

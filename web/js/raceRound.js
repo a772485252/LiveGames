@@ -8,13 +8,13 @@
     constructor(config, runners) {
       this.config = config;
       this.entries = new Map();
-      for (const runner of runners) this.join(runner.id, 0);
+      for (const runner of runners) this.join(runner, 0);
     }
 
-    join(id, distanceM) {
-      if (this.entries.has(id)) return;
-      this.entries.set(id, {
-        distanceM, likes: 0, cheerCooldown: 0, freeSec: 0, giftSec: 0, prop: null,
+    join(runner, distanceM) {
+      if (this.entries.has(runner.id)) return;
+      this.entries.set(runner.id, {
+        runner, distanceM, likes: 0, cheerCooldown: 0, freeSec: 0, giftSec: 0, prop: null,
       });
     }
 

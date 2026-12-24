@@ -8,24 +8,30 @@
     const eventBus = new LiveApp.EventBus();
     const gameState = new LiveApp.GameState(config, eventBus);
     const ctx = document.getElementById('playgroundCanvas').getContext('2d');
-    // 两个镜头复用一张离屏底图，只在切换镜头时重绘。
+    // 固定镜头共用离屏底图，自动运镜逐帧投影场地。
     const background = document.createElement('canvas');
     const renderers = {
       horizontal: new LiveApp.HorizontalRenderer(ctx, config),
       oval: new LiveApp.OvalRenderer(ctx, config),
     };
+    const stageEl = document.getElementById('stage');
+    renderers.auto = new LiveApp.AutoRenderer(renderers.oval, stageEl);
     const ui = new LiveApp.UIController(config, eventBus, () => gameState.getSnapshot());
 
     // 镜头切换：只换渲染器，状态机与队列顺序不变
-    const stageEl = document.getElementById('stage');
     let camera = config.camera.default;
+    let cameraBeforeRace = null;
     const applyCamera = (next) => {
       camera = next;
       renderers[camera].prepareBackground(background);
+      stageEl.style.removeProperty('--team-opacity');
       stageEl.classList.toggle('camera-oval', camera === 'oval');
       eventBus.emit('camera:changed', camera);
     };
-    eventBus.on('camera:toggle', () => applyCamera(camera === 'oval' ? 'horizontal' : 'oval'));
+    eventBus.on('camera:toggle', () => {
+      const modes = gameState.phase === 'idle' ? ['horizontal', 'oval'] : ['auto', 'oval', 'horizontal'];
+      applyCamera(modes[(modes.indexOf(camera) + 1) % modes.length]);
+    });
     applyCamera(camera);
 
     LiveApp.eventBus = eventBus;
@@ -76,6 +82,15 @@
 
       gameState.advanceClock();
       const snapshot = gameState.getSnapshot();
+      // 只在进入和退出竞速时切换，保留局内手动选镜。
+      const inRace = snapshot.race.phase !== 'idle';
+      if (inRace && cameraBeforeRace === null) {
+        cameraBeforeRace = camera;
+        applyCamera('auto');
+      } else if (!inRace && cameraBeforeRace !== null) {
+        if (camera !== cameraBeforeRace) applyCamera(cameraBeforeRace);
+        cameraBeforeRace = null;
+      }
       renderers[camera].render(snapshot, Math.min(0.05, dtSec), background);
 
       // 倒计时与进度条每 250ms 刷新一次 DOM，避免每帧操作 DOM
