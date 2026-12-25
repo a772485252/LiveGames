@@ -1,21 +1,20 @@
 # 爪爪运动会 · 抖音礼物选型
 
-以下 10 款中，当前 7 款（五色仙女棒、能力药丸和魔法镜）已在 `server/douyin.js` 映射到对应内部 `giftId`。单价和完整 ID 取自本应用「自查工具 → openAPI 自测工具 → 礼物数据」，按每件计价。
+首版共接入 7 款礼物（五色仙女棒、能力药丸、魔法镜），已在 `server/douyin.js` 映射到对应内部 `giftId`。单价和完整 ID 取自本应用「自查工具 → openAPI 自测工具 → 礼物数据」，按每件计价。
 
-当前暂用三种休闲礼物和四种竞速礼物。非对应阶段只文字致谢。
+休闲生效 3 款，竞速生效 7 款（3 档加速）。非对应阶段或已冲线时暂以文字致谢（高价礼物与连送后续补语音播报，待实现）。甜甜圈等高档礼物留作后续版本迭代，不引入随机类礼物。
 
-| 名称 | 抖币 | 阶段与效果 | 礼物 ID |
-|---|---:|---|---|
-| 仙女棒 | 1 | 竞速加速 2 秒 | `n1/Dg1905sj1FyoBlQBvmbaDZFBNaKuKZH6zxHkv8Lg5x2cRfrKUTb8gzMs=` |
-| 紫色仙女棒 | 1 | 竞速加速 2 秒 | `gs+95ujNzXXSCtLTv97fWgbApTQi0sqz1BULB+7w62g+v4sFxINvxOIrXCw=` |
-| 绿色仙女棒 | 1 | 竞速加速 2 秒 | `XHS+QR5Cv0b9ydsZZ5mLkrhPtMTTdrLsgfWNU/QX2IfUy2P6dmDaRHJT+0U=` |
-| 黄色仙女棒 | 1 | 休闲骑自行车 | `eplFUy7i0B0fiv0Iym1MpOZa5XmUE8g/WUAyJ6Tc+UJJDpcs7pzclNOz/WM=` |
-| 蓝色仙女棒 | 1 | 休闲踩滑板 | `4I66OIE1HKWfM7PNvAHtAgYUSNlggSEgcpo3ai8GYQXAWqjrDuH8NtjsWEQ=` |
-| 幸运魔方 | 1 | 备选，待确认随机效果 | `9tPFzcpEQFovisU3j3coz5tqj/qQ5LHJQJWob/X5bLbxm1s7kYLj0aGSb4k=` |
-| 能力药丸 | 10 | 抢领队 | `28rYzVFNyXEXFC8HI+f/WG+I7a6lfl3OyZZjUS+CVuwCgYZrPrUdytGHu0c=` |
-| 魔法镜 | 19 | 竞速加速 6 秒 | `fJs8HKQ0xlPRixn8JAUiL2gFRiLD9S6IFCFdvZODSnhyo9YN8q7xUuVVyZI=` |
-| 甜甜圈 | 52 | 备选 | `PJ0FFeaDzXUreuUBZH6Hs+b56Jh0tQjrq0bIrrlZmv13GSAL9Q1hf59fjGk=` |
-| 能量电池 | 99 | 备选 | `IkkadLfz7O/a5UR45p/OOCCG6ewAWVbsuzR/Z+v1v76CBU+mTG/wPjqdpfg=` |
+| 名称 | 抖币 | 休闲效果 | 竞速效果 | 礼物 ID |
+|---|---:|---|---|---|
+| 仙女棒 | 1 | 插队加入 / 文字致谢 | ×1.5 加速 2 秒 | `n1/Dg1905sj1FyoBlQBvmbaDZFBNaKuKZH6zxHkv8Lg5x2cRfrKUTb8gzMs=` |
+| 紫色仙女棒 | 1 | 插队加入 / 文字致谢 | ×1.5 加速 2 秒 | `gs+95ujNzXXSCtLTv97fWgbApTQi0sqz1BULB+7w62g+v4sFxINvxOIrXCw=` |
+| 绿色仙女棒 | 1 | 插队加入 / 文字致谢 | ×1.5 加速 2 秒 | `XHS+QR5Cv0b9ydsZZ5mLkrhPtMTTdrLsgfWNU/QX2IfUy2P6dmDaRHJT+0U=` |
+| 黄色仙女棒 | 1 | 插队加入 + 骑自行车（重复触发特技） | ×1.5 加速 2 秒 | `eplFUy7i0B0fiv0Iym1MpOZa5XmUE8g/WUAyJ6Tc+UJJDpcs7pzclNOz/WM=` |
+| 蓝色仙女棒 | 1 | 插队加入 + 踩滑板（重复触发特技） | ×1.5 加速 2 秒 | `4I66OIE1HKWfM7PNvAHtAgYUSNlggSEgcpo3ai8GYQXAWqjrDuH8NtjsWEQ=` |
+| 能力药丸 | 10 | 插队抢领队（已是领队连任欢呼） | ×1.75 滑板冲刺 3 秒 | `28rYzVFNyXEXFC8HI+f/WG+I7a6lfl3OyZZjUS+CVuwCgYZrPrUdytGHu0c=` |
+| 魔法镜 | 19 | 插队加入 / 文字致谢（待补语音播报） | ×2.2 自行车冲刺 3 秒 | `fJs8HKQ0xlPRixn8JAUiL2gFRiLD9S6IFCFdvZODSnhyo9YN8q7xUuVVyZI=` |
+| 甜甜圈 | 52 | 后续版本备选（首版未接入） | 后续版本备选（首版未接入） | `PJ0FFeaDzXUreuUBZH6Hs+b56Jh0tQjrq0bIrrlZmv13GSAL9Q1hf59fjGk=` |
+| 能量电池 | 99 | 后续版本备选（首版未接入） | 后续版本备选（首版未接入） | `IkkadLfz7O/a5UR45p/OOCCG6ewAWVbsuzR/Z+v1v76CBU+mTG/wPjqdpfg=` |
 
 ## 接入约定（计划）
 

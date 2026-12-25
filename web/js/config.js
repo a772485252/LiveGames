@@ -48,7 +48,8 @@
       triggerLikes: 200,
       countdownSec: 3,
       trackMeters: 800,
-      baseSpeedMps: 4.5,
+      baseSpeedMps: 6,
+      botSpeedScale: 0.8,
       finishGraceSec: 3,
       podiumSec: 8,
       likesPerBoost: 50,
@@ -94,6 +95,7 @@
         boostSec: 2,
         boostMult: 1.5,
         icon: '🪄',
+        iconUrl: '',
         wandColor: '#ff8daa',
       },
       rose: {
@@ -103,6 +105,7 @@
         boostSec: 2,
         boostMult: 1.5,
         icon: '🟣',
+        iconUrl: '',
         wandColor: '#b68aff',
       },
       lollipop: {
@@ -112,6 +115,7 @@
         boostSec: 2,
         boostMult: 1.5,
         icon: '🟢',
+        iconUrl: '',
         wandColor: '#79d876',
       },
       firework: {
@@ -123,6 +127,7 @@
         boostSec: 2,
         boostMult: 1.5,
         icon: '🔵',
+        iconUrl: '',
         wandColor: '#68baff',
       },
       pinwheel: {
@@ -134,6 +139,7 @@
         boostSec: 2,
         boostMult: 1.5,
         icon: '🟡',
+        iconUrl: '',
         wandColor: '#ffd34e',
       },
       sunglasses: {
@@ -146,16 +152,18 @@
         boostVehicle: 'skate',
         boostLabel: '滑板',
         icon: '💊',
+        iconUrl: '',
       },
       mirror: {
         id: 'mirror',
         sfx: 'transform',
         name: '魔法镜',
         boostSec: 3,
-        boostMult: 2,
+        boostMult: 2.2,
         boostVehicle: 'bike',
         boostLabel: '自行车',
         icon: '✨',
+        iconUrl: '',
       },
     },
     vehicles: [
@@ -182,7 +190,7 @@
     },
     // 滑板前 16 帧蹬地收脚，末尾 4 帧在站板姿势上放松手臂。
     skating: { cycleSec: 4.2, pushSec: 1.45, glideFrames: 4 },
-    cycling: { cycleSec: 1.32, frames: 16, columns: 4, origin: [128, 246], accessoryScale: 0.88 },
+    cycling: { cycleSec: 1.32, frames: 16, columns: 4, origin: [128, 246], accessoryScale: 0.88, scale: 1.22 },
     avatars: [
       {
         id: 'shiba', name: '元气柴', command: '柴犬', emoji: '🐶',

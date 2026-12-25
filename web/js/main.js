@@ -16,7 +16,21 @@
     };
     const stageEl = document.getElementById('stage');
     renderers.auto = new LiveApp.AutoRenderer(renderers.oval, stageEl);
-    const ui = new LiveApp.UIController(config, eventBus, () => gameState.getSnapshot());
+    const params = new URLSearchParams(location.search);
+    const rawEventsUrl = params.get('events');
+    let cloudEventsUrl = null;
+    if (rawEventsUrl) {
+      try {
+        const parsed = new URL(rawEventsUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          cloudEventsUrl = parsed.toString();
+        }
+      } catch {
+        cloudEventsUrl = null;
+      }
+    }
+    const disableSim = Boolean(cloudEventsUrl) && params.get('debug') !== '1';
+    const ui = new LiveApp.UIController(config, eventBus, () => gameState.getSnapshot(), { disableSim });
 
     // 镜头切换：只换渲染器，状态机与队列顺序不变
     let camera = config.camera.default;
@@ -36,20 +50,6 @@
 
     LiveApp.eventBus = eventBus;
     LiveApp.gameState = gameState;
-
-    const params = new URLSearchParams(location.search);
-    const rawEventsUrl = params.get('events');
-    let cloudEventsUrl = null;
-    if (rawEventsUrl) {
-      try {
-        const parsed = new URL(rawEventsUrl);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-          cloudEventsUrl = parsed.toString();
-        }
-      } catch {
-        cloudEventsUrl = null;
-      }
-    }
 
     const selfTest = location.origin === 'http://127.0.0.1:8788';
     if (cloudEventsUrl) LiveApp.connectCloudEvents(eventBus, cloudEventsUrl);

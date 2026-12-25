@@ -20,9 +20,12 @@
       if (typeof id !== 'string' && !Number.isSafeInteger(id)) return;
       if (!String(id).trim()) return;
       const { nickname, level } = payload.user;
+      const cleanName = typeof nickname === 'string'
+        ? nickname.replace(/[\r\n\t\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 12)
+        : '';
       const user = {
         id: String(id),
-        nickname: typeof nickname === 'string' && nickname ? nickname.slice(0, 12) : '热心观众',
+        nickname: cleanName || '热心观众',
         level: Number.isSafeInteger(level) && level > 0 ? level : 1,
       };
 
@@ -62,23 +65,25 @@
         participant ??= this._createParticipant(user);
         if (giftId === 'sunglasses') {
           this._handleTakeLead({ participant, found, qIdx });
-          effect = found?.isLeader ? '继续领跑' : '成为新领队';
+          if (found?.isLeader) participant.jumpTimer = 0.75;
+          effect = found?.isLeader ? '连任领队！' : '成为新领队';
         } else {
-          if (!found && qIdx < 0) this._joinNew(participant);
+          if (!found) this._joinWithPriority(participant, qIdx);
           const index = this.config.vehicles.findIndex(v => v.id === gift.vehicle);
           const stunt = participant.vehicleIndex === index || count > 1;
           participant.vehicleIndex = index;
-          if (this.queue.includes(participant)) {
-            effect = '候场已选' + gift.actionLabel;
-          } else {
-            if (stunt) participant.jumpTimer = 0.75;
-            effect = gift.actionLabel + (stunt ? '特技！' : '出发！');
-          }
+          if (stunt) participant.jumpTimer = 0.75;
+          effect = gift.actionLabel + (stunt ? '特技！' : '出发！');
         }
         this._runnerList = null;
       } else {
-        // 任意礼物均可帮助场外观众加入（有空位直接上场，满员候场）。
-        if (!participant) {
+        // 休闲阶段送礼支持直接插队上场；竞速阶段有空位从末位距离加入，满员候场。
+        if (this.phase === 'idle' && !found) {
+          participant ??= this._createParticipant(user);
+          this._joinWithPriority(participant, qIdx);
+          this._runnerList = null;
+          effect = '插队加入跑操';
+        } else if (!participant) {
           const joined = this._ensureJoined(user, false);
           participant = joined.participant;
           if (joined.joined) effect = this.phase === 'racing' ? '加入竞速' : '加入跑操';
@@ -184,11 +189,14 @@
     }
 
     _startRace() {
-      // 只在发令时补位。机器人仅属于本局，数字 ID 与观众的字符串 ID 隔离。
+      // 只在发令时补位。机器人仅属于本局，数字 ID 与观众的字符串 ID 隔离，约 0.8x 陪跑速度。
       const empty = this.runners.length === 0;
+      const botBase = this.config.race.botSpeedScale || 0.8;
       const runners = empty ? [1, 2].map(n => ({
         ...this._createParticipant({ id: -n, nickname: `机器人${n}号`, level: 1 }),
         avatarIndex: n - 1,
+        isBot: true,
+        speedScale: botBase + (n - 1) * 0.02,
       })) : this.runners;
       this.phase = 'racing';
       this.championId = null;
@@ -208,7 +216,7 @@
       this.eventBus.emit('sfx', { kind: 'whistle', variant: 'round' });
       this._notifyChange(!empty
         ? `⚡ ${runners.length} 人竞速开跑！发「加油」或点赞、送礼加速冲线！`
-        : '🏁 两名机器人开跑，送竞速礼物加入竞速！');
+        : '🏁 两名机器人开跑，发「加入」、点赞或送礼加入竞速！');
     }
 
     _finishRace() {
@@ -222,6 +230,8 @@
             id: r.id,
             nickname: r.nickname,
             avatarIndex: r.avatarIndex,
+            outfitIndex: r.outfitIndex,
+            isBot: Boolean(r.isBot),
             distanceM: entry.distanceM,
             finished: false,
             timeSec: null,
@@ -231,17 +241,17 @@
       pending.sort((a, b) => b.distanceM - a.distanceM);
       this.raceFinishOrder = this.raceFinishOrder.concat(pending);
       const winner = this.raceFinishOrder[0];
-      this.championId = winner ? winner.id : null;
+      this.championId = winner && !winner.isBot ? winner.id : null;
       this.isNewRecord = false;
-      if (winner?.finished && winner.timeSec !== null) {
+      if (winner && !winner.isBot && winner.finished && winner.timeSec !== null) {
         if (!this.bestRaceTime || winner.timeSec < this.bestRaceTime.timeSec) {
           this.bestRaceTime = { timeSec: winner.timeSec, nickname: winner.nickname };
           this.isNewRecord = true;
         }
       }
-      // 记录本局完赛成绩到历史最快榜（每人保留个人最好成绩，取前 10 名）。
+      // 记录本局完赛成绩到历史最快榜（不含机器人，每人保留个人最好成绩，取前 5 名）。
       for (const item of this.raceFinishOrder) {
-        if (!item.finished || item.timeSec === null) continue;
+        if (item.isBot || !item.finished || item.timeSec === null) continue;
         const prev = this.raceHistory.find(h => h.id === item.id);
         if (!prev) {
           this.raceHistory.push({ id: item.id, nickname: item.nickname, timeSec: item.timeSec });
@@ -309,6 +319,8 @@
             id: r.id,
             nickname: r.nickname,
             avatarIndex: r.avatarIndex,
+            outfitIndex: r.outfitIndex,
+            isBot: Boolean(r.isBot),
             distanceM: trackMeters,
             finished: true,
             timeSec: this.raceElapsed,
@@ -335,11 +347,18 @@
       if (this.phase === 'podium') {
         this.phaseTimer = Math.max(0, this.phaseTimer - dtSec);
         if (this.phaseTimer === 0) {
+          // 竞赛颁奖结束后全部清退，保留本场历史最快榜与上局冠军标记，开启新一轮跑操。
+          this.leader = null;
+          this._runnerList = null;
+          this.lanes = Array.from({ length: this.config.gameplay.lanes }, () => []);
+          this.queue = [];
+          this.joinLikes = new Map();
+          this.idleTime = 0;
           this.phase = 'idle';
           this.raceLikes = 0;
           this.raceFinishOrder = [];
           this.raceLaneMap = new Map();
-          this._notifyChange('🐾 颁奖结束，恢复休闲跑操！');
+          this._notifyChange('🐾 颁奖结束，清场开启新一轮跑操！发「加入」或点赞上场！');
         }
       }
     }
@@ -468,6 +487,7 @@
       this.lastTickMs = performance.now();
       this.leader = null;
       this._runnerList = null;
+      this.avatarSeq = 0;
       this.lanes = Array.from({ length: this.config.gameplay.lanes }, () => []);
       this.queue = [];
       this.joinLikes = new Map();
@@ -527,7 +547,7 @@
     }
 
     _createParticipant(user) {
-      const avatarIndex = Math.floor(Math.random() * this.config.avatars.length);
+      const avatarIndex = this.avatarSeq++ % this.config.avatars.length;
       return {
         id: user.id,
         nickname: user.nickname,
@@ -590,6 +610,23 @@
 
       this.queue.push(fresh);
       return { location: 'queue' };
+    }
+
+    // 休闲送礼插队上场：已在候场先移出，满员时将最长道末位退回候场首位。
+    _joinWithPriority(participant, qIdx = -1) {
+      if (qIdx >= 0) this.queue.splice(qIdx, 1);
+      this.joinLikes.delete(participant.id);
+      if (!this.leader) {
+        this.leader = participant;
+        return;
+      }
+      if (this._runnerCount() >= this.config.gameplay.maxRunners) {
+        const dropLane = this._pickLongestLane();
+        const dropped = this.lanes[dropLane].pop();
+        if (dropped) this.queue.unshift(dropped);
+      }
+      const laneIdx = this._pickShortestLane();
+      this.lanes[laneIdx].push(participant);
     }
 
     _ensureJoined(user, playSfx = true) {

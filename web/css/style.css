@@ -314,10 +314,19 @@ body {
 .legend-icon {
   display: inline-flex;
   justify-content: center;
+  align-items: center;
   width: 3.4cqw;
+  height: 3.4cqw;
   font-size: 3.4cqw;
   line-height: 1;
   flex-shrink: 0;
+}
+
+.gift-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .team-strip {

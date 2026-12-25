@@ -205,7 +205,7 @@
 
       if (racing) world._drawRaceRunners(ctx, snapshot, dtSec, camera);
       else world._drawRunners(ctx, snapshot, dtSec, camera);
-      LiveApp.Painter.drawRaceOverlay(ctx, snapshot, config);
+      LiveApp.Painter.drawRaceOverlay(ctx, snapshot, config, world.elapsed);
     }
   }
 

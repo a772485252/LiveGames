@@ -22,7 +22,7 @@
       this.raceGifts = [
         { icon: '🪄', name: '任意仙女棒', desc: '×1.5 · +2秒' },
         { icon: '💊', name: '能力药丸', desc: '滑板×1.75 · 3秒' },
-        { icon: '✨', name: '魔法镜', desc: '单车×2 · 3秒' },
+        { icon: '✨', name: '魔法镜', desc: '单车×2.2 · 3秒' },
       ];
     }
 
@@ -92,7 +92,7 @@
       } else {
         this._drawRunners(ctx, snapshot, dtSec);
       }
-      P.drawRaceOverlay(ctx, snapshot, this.config);
+      P.drawRaceOverlay(ctx, snapshot, this.config, this.elapsed);
     }
 
     // 带圆弧的矩形操场：从左侧直道中点逆时针出发，后半圈中心对称。
@@ -354,11 +354,47 @@
         ctx.fillStyle = i % 2 === 0 ? '#DCF1EA' : '#D3EBE3';
         ctx.fillRect(cx - innerW, y, innerW * 2, 52);
       }
-      ctx.strokeStyle = 'rgba(255, 253, 247, 0.5)';
-      ctx.lineWidth = 4;
+
+      // 校园运动会迷你足球场标线（外框、中线、中圈、上下禁区框）
+      const padX = Math.max(24, Math.round(innerW * 0.14));
+      const padY = Math.max(48, Math.round(innerH * 0.12));
+      const pitchW = Math.max(80, (innerW - padX) * 2);
+      const pitchH = Math.max(160, (innerH - padY) * 2);
+      const pitchLeft = cx - pitchW / 2;
+      const pitchTop = cy - pitchH / 2;
+      const boxW = Math.round(pitchW * 0.56);
+      const boxH = Math.round(pitchH * 0.14);
+      const centerR = Math.round(Math.min(pitchW, pitchH) * 0.24);
+
+      ctx.strokeStyle = 'rgba(255, 253, 247, 0.58)';
+      ctx.lineWidth = this.cfg.width ? 5 : 3.5;
+      ctx.strokeRect(pitchLeft, pitchTop, pitchW, pitchH);
+      // 中线与中圈
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.round(Math.min(innerW, innerH) * 0.44), 0, Math.PI * 2);
+      ctx.moveTo(pitchLeft, cy);
+      ctx.lineTo(pitchLeft + pitchW, cy);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
+      ctx.stroke();
+      // 上下禁区框
+      ctx.strokeRect(cx - boxW / 2, pitchTop, boxW, boxH);
+      ctx.strokeRect(cx - boxW / 2, pitchTop + pitchH - boxH, boxW, boxH);
+
+      // 中圈内淡色爪印水印（呼应「爪爪运动会」）
+      const pawS = centerR * 0.36;
+      ctx.fillStyle = 'rgba(255, 253, 247, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + pawS * 0.32, pawS * 0.68, pawS * 0.54, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (const [ox, oy, ang] of [
+        [-0.78, -0.25, -0.35], [-0.28, -0.62, -0.12],
+        [0.28, -0.62, 0.12], [0.78, -0.25, 0.35],
+      ]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + ox * pawS, cy + oy * pawS, pawS * 0.24, pawS * 0.32, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 

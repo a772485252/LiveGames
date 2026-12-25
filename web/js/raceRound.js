@@ -64,7 +64,8 @@
       for (const entry of this.entries.values()) {
         if (entry.distanceM >= this.config.trackMeters) continue;
         const active = Math.min(entry.boostSec, dtSec);
-        entry.distanceM += baseSpeedMps * (dtSec + active * (entry.boostMult - 1));
+        const speed = baseSpeedMps * (entry.runner.speedScale || 1);
+        entry.distanceM += speed * (dtSec + active * (entry.boostMult - 1));
         entry.boostSec -= active;
         if (entry.boostSec <= 0) {
           entry.boostSec = 0;

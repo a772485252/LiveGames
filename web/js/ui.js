@@ -4,10 +4,11 @@
   const LiveApp = (global.LiveApp = global.LiveApp || {});
 
   class UIController {
-    constructor(config, eventBus, getSnapshot) {
+    constructor(config, eventBus, getSnapshot, options = {}) {
       this.config = config;
       this.eventBus = eventBus;
       this.getSnapshot = getSnapshot;
+      this.disableSim = Boolean(options.disableSim);
       this.simSeq = 100;
       this.hudDirty = true;
 
@@ -89,7 +90,7 @@
       if (pending) {
         pending.count += gift.count;
         pending.boost += gift.boost;
-        if (gift.effect !== '继续领跑') pending.effect = gift.effect;
+        if (gift.effect !== '连任领队！') pending.effect = gift.effect;
       } else {
         this.notices.push({ ...gift, started: now });
       }
@@ -130,7 +131,9 @@
       const race = this.config.race;
       const gifts = phase === 'idle' || racing
         ? Object.values(this.config.gifts).filter(g => racing ? Boolean(g.boostSec) : Boolean(g.actionLabel)) : [];
-      const icon = g => g.wandColor
+      const icon = g => g.iconUrl
+        ? `<img class="gift-icon-img" src="${g.iconUrl}" alt="" />`
+        : g.wandColor
         ? `<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true" stroke="#60402f" stroke-width="1.6" stroke-linejoin="round">
             <path d="M4 26L17 13l3 3L7 29z" fill="#ffd697"/>
             <path d="M17 2l5 5 7-1-3 7 3 6-7-1-5 5-1-7-7-3 7-4z" fill="${g.wandColor}"/>
@@ -151,9 +154,9 @@
       this.els.giftDockTitle.textContent = racing ? '⚡ 礼物加速' : '🎁 礼物玩法';
       const giftRows = racing
         ? [
-            { gift: this.config.gifts.heart, name: '任意棒', effect: '×1.5·2s' },
-            { gift: this.config.gifts.sunglasses, name: '药丸', effect: '滑板×1.75' },
-            { gift: this.config.gifts.mirror, name: '魔法镜', effect: '单车×2' },
+            { gift: this.config.gifts.heart, name: '任意棒', effect: `×${this.config.gifts.heart.boostMult}·${this.config.gifts.heart.boostSec}s` },
+            { gift: this.config.gifts.sunglasses, name: '药丸', effect: `滑板×${this.config.gifts.sunglasses.boostMult}` },
+            { gift: this.config.gifts.mirror, name: '魔法镜', effect: `单车×${this.config.gifts.mirror.boostMult}` },
           ]
         : [
             { gift: this.config.gifts.firework, name: '蓝棒', effect: '滑板' },
@@ -278,17 +281,24 @@
       this.els.btnCamera.addEventListener('click', () => this.eventBus.emit('camera:toggle'));
 
       const toggleCleanMode = () => {
+        if (this.disableSim) return;
         const isHidden = this.els.simPanel.classList.toggle('hidden');
         this.els.app.classList.toggle('clean-mode', isHidden);
         this.els.btnShowPanel.classList.toggle('hidden', !isHidden);
       };
+
+      if (this.disableSim) {
+        this.els.simPanel.classList.add('hidden');
+        this.els.app.classList.add('clean-mode');
+        this.els.btnShowPanel.classList.add('hidden');
+      }
 
       this.els.btnHidePanel.addEventListener('click', toggleCleanMode);
       this.els.btnShowPanel.addEventListener('click', toggleCleanMode);
 
       document.addEventListener('keydown', (e) => {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-        if (e.key === 'h' || e.key === 'H') toggleCleanMode();
+        if ((e.key === 'h' || e.key === 'H') && !this.disableSim) toggleCleanMode();
         if (e.key === 'v' || e.key === 'V') this.eventBus.emit('camera:toggle');
       });
     }

@@ -70,7 +70,7 @@
         ? this._drawRaceRunners(ctx, snapshot, lerp)
         : this._drawRunners(ctx, snapshot, lerp);
       this._drawHiddenHint(ctx, hidden, isRacing);
-      P.drawRaceOverlay(ctx, snapshot, this.config);
+      P.drawRaceOverlay(ctx, snapshot, this.config, this.elapsed);
     }
 
     drawBackground(background, worldDist, race, outerLaneFirst = false) {
@@ -145,6 +145,18 @@
       ctx.fillStyle = 'rgba(255, 253, 247, 0.85)';
       ctx.fillRect(0, trackTop + 8, width, 6);
       ctx.fillRect(0, trackBottom - 14, width, 6);
+
+      // 赛道外沿轻量运动会白色矮护栏（绘制在离屏底图中，随背景平滑卷动）
+      const drawFence = (railY, postTop) => {
+        ctx.fillStyle = 'rgba(255, 253, 247, 0.78)';
+        ctx.fillRect(0, railY, width, 5);
+        ctx.fillStyle = 'rgba(235, 228, 214, 0.9)';
+        for (let px = 30; px < width; px += 95) {
+          ctx.fillRect(px - 3, postTop, 6, 18);
+        }
+      };
+      drawFence(trackTop - 22, trackTop - 25);
+      drawFence(trackBottom + 16, trackBottom + 10);
     }
 
     _drawTrack(ctx, worldDist, race, outerLaneFirst) {

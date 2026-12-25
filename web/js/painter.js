@@ -42,11 +42,13 @@
   // ---------- 角色 ----------
 
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
-  function drawCharacter(ctx, item, config, elapsed) {
+  function drawCharacter(ctx, item, config, elapsed, raceActive = false) {
     const { x, y, r: runner, scale, facing, highlighted, leader } = item;
     const { runSheet: sheet, skateSheet, bikeSheet, wardrobe } = config.avatars[runner.avatarIndex];
     const { run, skate, bike, pawMasks } = images[runner.avatarIndex];
-    const vehicle = item.boostVehicle || config.vehicles[runner.vehicleIndex].id;
+    const vehicle = raceActive
+      ? (item.boostVehicle || 'run')
+      : (item.boostVehicle || config.vehicles[runner.vehicleIndex].id);
     const skating = vehicle === 'skate' && skate.naturalWidth > 0;
     const cycling = vehicle === 'bike' && bike.naturalWidth > 0;
     const sprite = cycling ? bike : skating ? skate : run;
@@ -84,8 +86,9 @@
     const jumpArc = runner.jumpTimer > 0 ? Math.sin(jumpProgress * Math.PI) * 30 : 0;
     const shadowLift = jumpArc + Math.max(0, stride) * 4;
     // 名牌以整格高度避让，避免跟随步伐上下抖动。
-    const ratio = size / cell;
-    item.plateBottom = Math.round(y + (footY - size - jumpArc) * scale);
+    const spriteScale = cycling ? (config.cycling.scale || 1) : 1;
+    const ratio = (size * spriteScale) / cell;
+    item.plateBottom = Math.round(y + (footY - size * spriteScale - jumpArc) * scale);
 
     ctx.save();
     ctx.translate(x, y);
@@ -111,13 +114,59 @@
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 34, Math.max(14, 32 - shadowLift * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 34, Math.max(14, (cycling ? 42 : 32) - shadowLift * 0.45), Math.max(5, 10 - jumpArc * 0.14), 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (facing === 1) ctx.scale(-1, 1);
     ctx.translate(0, -jumpArc);
     if (cycling && runner.jumpTimer > 0) {
       ctx.rotate(Math.sin(jumpProgress * Math.PI) * 0.32);
+    }
+    if (cycling) {
+      const pulse = Math.sin(elapsed * 16);
+      const boosting = speedMult > 1;
+      ctx.save();
+      ctx.lineCap = 'round';
+      if (boosting) {
+        // 竞速自行车冲刺：多道加长疾风尾迹 + 轮尾星光，拉满 19 抖币档速度感。
+        ctx.strokeStyle = 'rgba(255, 214, 102, 0.92)';
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(50, 12);
+        ctx.lineTo(108 + pulse * 10, 12);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(130, 224, 255, 0.9)';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(54, 23);
+        ctx.lineTo(120 - pulse * 9, 23);
+        ctx.moveTo(46, 33);
+        ctx.lineTo(94 + Math.cos(elapsed * 16) * 8, 33);
+        ctx.stroke();
+
+        for (let i = 0; i < 3; i++) {
+          const t = (elapsed * 3.2 + i * 0.33) % 1;
+          const sx = 54 + t * 62;
+          const sy = 6 + ((i * 11) % 24) - Math.sin(t * Math.PI) * 6;
+          const sr = (1 - t) * 4.5 + 1.4;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 227, 138, 0.95)' : 'rgba(255, 253, 247, 0.95)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // 休闲骑行：轻量双道微风尾迹，与滑板保持同级动感。
+        ctx.strokeStyle = 'rgba(255, 245, 204, 0.8)';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(52, 20);
+        ctx.lineTo(74 + pulse * 6, 20);
+        ctx.moveTo(48, 30);
+        ctx.lineTo(66 + Math.cos(elapsed * 14) * 5, 30);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     if (skating) {
       if (runner.jumpTimer > 0) ctx.rotate(Math.sin(jumpProgress * Math.PI * 2) * 0.1);
@@ -568,7 +617,283 @@
     ctx.restore();
   }
 
-  function drawRaceOverlay(ctx, snapshot, config) {
+  function drawPodiumCrown(ctx, x, y, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.beginPath();
+    ctx.moveTo(-22, 10);
+    ctx.lineTo(-26, -12);
+    ctx.lineTo(-10, -2);
+    ctx.lineTo(0, -18);
+    ctx.lineTo(10, -2);
+    ctx.lineTo(26, -12);
+    ctx.lineTo(22, 10);
+    ctx.closePath();
+    ctx.fillStyle = '#FFD166';
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fillStyle = '#FF7A59';
+    ctx.beginPath();
+    ctx.arc(0, -2, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPodiumOverlay(ctx, race, config, elapsed) {
+    const cx = config.stage.width / 2;
+    const boxW = 840;
+    const boxH = race.bestRaceTime ? 696 : 656;
+    const top = 580;
+    const left = cx - boxW / 2;
+
+    // 外阴影与奶油白主卡片
+    roundRect(ctx, left, top + 12, boxW, boxH, 38);
+    ctx.fillStyle = 'rgba(74, 52, 40, 0.24)';
+    ctx.fill();
+    roundRect(ctx, left, top, boxW, boxH, 38);
+    ctx.fillStyle = 'rgba(255, 251, 239, 0.97)';
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // 柔和内金边
+    roundRect(ctx, left + 10, top + 10, boxW - 20, boxH - 20, 30);
+    ctx.strokeStyle = '#FFD166';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // 卡片内部裁剪区域：背景放射光晕 + 持续飘落彩带 + 顶部彩旗
+    ctx.save();
+    roundRect(ctx, left + 12, top + 12, boxW - 24, boxH - 24, 28);
+    ctx.clip();
+
+    // 冠军后方暖金光晕
+    const glow = ctx.createRadialGradient(cx, top + 310, 20, cx, top + 310, 290);
+    glow.addColorStop(0, 'rgba(255, 214, 102, 0.36)');
+    glow.addColorStop(0.6, 'rgba(255, 227, 138, 0.12)');
+    glow.addColorStop(1, 'rgba(255, 251, 239, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(left + 12, top + 12, boxW - 24, boxH - 24);
+
+    // 持续飘落彩带（确定性分布，零内存分配）
+    const confettiColors = ['#FFD166', '#FF7A59', '#6EC6FF', '#8BD46E', '#FF9FB8'];
+    for (let i = 0; i < 24; i++) {
+      const seed = i * 137.5;
+      const fall = ((elapsed * (0.26 + (i % 4) * 0.06) + i * 0.17) % 1);
+      const px = left + 40 + ((seed * 3.7) % (boxW - 80)) + Math.sin(elapsed * 2.2 + i) * 18;
+      const py = top + 18 + fall * (boxH - 40);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(elapsed * (i % 2 ? 2.4 : -2.1) + i);
+      ctx.globalAlpha = Math.sin(fall * Math.PI) * 0.72;
+      ctx.fillStyle = confettiColors[i % confettiColors.length];
+      ctx.fillRect(-5, -9, 10, 18);
+      ctx.restore();
+    }
+
+    // 顶部左右小彩旗
+    const flagColors = ['#FF7A59', '#FFD166', '#6EC6FF', '#8BD46E'];
+    for (const side of [-1, 1]) {
+      const sx = side === -1 ? left + 20 : left + boxW - 20;
+      const ex = cx + side * 215;
+      ctx.strokeStyle = 'rgba(74, 52, 40, 0.35)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, top + 74);
+      ctx.quadraticCurveTo((sx + ex) / 2, top + 64, ex, top + 20);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const t = (i + 0.5) / 4;
+        const fx = sx + (ex - sx) * t;
+        const fy = (top + 74) * (1 - t) * (1 - t) + 2 * (top + 64) * (1 - t) * t + (top + 20) * t * t;
+        ctx.fillStyle = flagColors[i % flagColors.length];
+        ctx.beginPath();
+        ctx.moveTo(fx - 12, fy);
+        ctx.lineTo(fx + 12, fy - 2 * side);
+        ctx.lineTo(fx, fy + 24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 顶部荣誉丝带标题
+    const ribbonW = 476;
+    const ribbonH = 66;
+    const ribbonY = top + 24;
+    roundRect(ctx, cx - ribbonW / 2, ribbonY + 5, ribbonW, ribbonH, 24);
+    ctx.fillStyle = 'rgba(74, 52, 40, 0.16)';
+    ctx.fill();
+    roundRect(ctx, cx - ribbonW / 2, ribbonY, ribbonW, ribbonH, 24);
+    ctx.fillStyle = '#FF7A59';
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = CREAM;
+    ctx.font = `900 34px ${FONT}`;
+    ctx.fillText(`🏆 ${race.trackMeters} 米竞速颁奖台`, cx, ribbonY + ribbonH / 2 + 1);
+
+    // 经典 2-1-3 立体领奖台（左亚军、中冠军、右季军）
+    const top3 = race.rankings.slice(0, 3);
+    const baseY = top + 556;
+    const colW = 228;
+    const gap = 18;
+    const slots = [
+      {
+        idx: 1, rank: 2, x: cx - colW - gap, h: 138, scale: 0.96,
+        topFill: '#F4F7FC', bodyTop: '#E2E9F5', bodyBot: '#C7D3E6',
+        medal: '🥈 亚军', badgeBg: '#EDF2FA',
+      },
+      {
+        idx: 0, rank: 1, x: cx, h: 186, scale: 1.12,
+        topFill: '#FFF8D6', bodyTop: '#FFE082', bodyBot: '#F5B942',
+        medal: '🥇 冠军', badgeBg: '#FFF3C4',
+      },
+      {
+        idx: 2, rank: 3, x: cx + colW + gap, h: 112, scale: 0.94,
+        topFill: '#FDF0E6', bodyTop: '#F4C5A3', bodyBot: '#DF9B71',
+        medal: '🥉 季军', badgeBg: '#FCE6D6',
+      },
+    ];
+
+    // 领奖台地面投影
+    ctx.fillStyle = 'rgba(74, 52, 40, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY + 8, 372, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 先画三座台柱，再画登台角色（避免角色被相邻台面遮挡）
+    for (const s of slots) {
+      const standTop = baseY - s.h;
+      const sx = s.x - colW / 2;
+
+      // 台柱正面
+      const grad = ctx.createLinearGradient(0, standTop, 0, baseY);
+      grad.addColorStop(0, s.bodyTop);
+      grad.addColorStop(1, s.bodyBot);
+      roundRect(ctx, sx, standTop, colW, s.h, 18);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // 台顶高光条
+      roundRect(ctx, sx + 4, standTop + 4, colW - 8, 16, 10);
+      ctx.fillStyle = s.topFill;
+      ctx.fill();
+
+      const item = top3[s.idx];
+      const innerTop = standTop + 22;
+      const innerH = s.h - 24;
+      if (!item) {
+        ctx.fillStyle = 'rgba(74, 52, 40, 0.45)';
+        ctx.font = `800 22px ${FONT}`;
+        ctx.fillText(s.medal, s.x, innerTop + innerH * 0.42);
+        ctx.font = `700 18px ${FONT}`;
+        ctx.fillText('虚位以待', s.x, innerTop + innerH * 0.72);
+        continue;
+      }
+
+      // 名次标签
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${s.rank === 1 ? 26 : 22}px ${FONT}`;
+      ctx.fillText(s.medal, s.x, innerTop + innerH * 0.22);
+
+      // 昵称胶囊
+      const nameY = innerTop + innerH * 0.54;
+      const pillW = colW - 26;
+      const pillH = s.rank === 1 ? 38 : 32;
+      roundRect(ctx, s.x - pillW / 2, nameY - pillH / 2, pillW, pillH, 999);
+      ctx.fillStyle = 'rgba(255, 253, 247, 0.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(74, 52, 40, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${s.rank === 1 ? 23 : 20}px ${FONT}`;
+      ctx.fillText(shortLabel(item.nickname, 7), s.x, nameY + 1, pillW - 18);
+
+      // 成绩
+      ctx.fillStyle = s.rank === 1 ? '#A63A1F' : '#5E4234';
+      ctx.font = `800 ${s.rank === 1 ? 21 : 18}px ${FONT}`;
+      const result = item.finished && item.timeSec !== null
+        ? `${item.timeSec.toFixed(1)}s 冲线`
+        : `${Math.round(item.distanceM)}m`;
+      ctx.fillText(result, s.x, innerTop + innerH * 0.84);
+    }
+
+    // 复用手绘小动物与装扮站上台面，冠军欢呼起跳并戴皇冠
+    for (const s of slots) {
+      const item = top3[s.idx];
+      if (!item) continue;
+      const standTop = baseY - s.h;
+      const period = s.rank === 1 ? 1.5 : 2.3;
+      const localT = (elapsed + s.rank * 0.55) % period;
+      const jumpTimer = localT < 0.75 ? 0.75 - localT : 0;
+      const fakeRunner = {
+        avatarIndex: item.avatarIndex || 0,
+        outfitIndex: item.outfitIndex || 0,
+        vehicleIndex: 0,
+        phaseOffset: s.rank * 1.9,
+        jumpTimer,
+      };
+      const charItem = {
+        x: s.x,
+        y: standTop - 30 * s.scale,
+        r: fakeRunner,
+        scale: s.scale,
+        facing: s.rank === 2 ? 1 : -1,
+        highlighted: s.rank === 1,
+        leader: false,
+      };
+      drawCharacter(ctx, charItem, config, elapsed, true);
+      if (s.rank === 1) {
+        const crownBob = Math.sin(elapsed * 5) * 3;
+        drawPodiumCrown(ctx, s.x, charItem.plateBottom - 16 + crownBob, 1.05);
+      }
+    }
+
+    // 底部纪录与倒计时
+    ctx.textAlign = 'center';
+    if (race.bestRaceTime) {
+      const recY = top + 604;
+      const recText = race.isNewRecord
+        ? `🎉 刷新本场最快纪录：${race.bestRaceTime.timeSec.toFixed(1)} 秒！`
+        : `⚡ 本场最快纪录：${shortLabel(race.bestRaceTime.nickname, 6)} ${race.bestRaceTime.timeSec.toFixed(1)} 秒`;
+      if (race.isNewRecord) {
+        ctx.font = `900 23px ${FONT}`;
+        const rw = Math.min(boxW - 80, ctx.measureText(recText).width + 44);
+        roundRect(ctx, cx - rw / 2, recY - 21, rw, 42, 999);
+        ctx.fillStyle = '#FFE8D9';
+        ctx.fill();
+        ctx.strokeStyle = '#FF7A59';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#C84226';
+      } else {
+        ctx.font = `800 22px ${FONT}`;
+        ctx.fillStyle = '#7D6455';
+      }
+      ctx.fillText(recText, cx, recY + 1);
+    }
+
+    ctx.fillStyle = '#7D6455';
+    ctx.font = `800 23px ${FONT}`;
+    ctx.fillText(`${Math.max(1, Math.ceil(race.phaseTimer))} 秒后清场开启新一轮跑操`, cx, top + boxH - 38);
+  }
+
+  function drawRaceOverlay(ctx, snapshot, config, elapsed = 0) {
     const race = snapshot.race;
     if (!race || race.phase === 'idle') return;
     const { width } = config.stage;
@@ -633,63 +958,7 @@
     }
 
     if (race.phase === 'podium') {
-      const boxW = 760;
-      const boxH = race.bestRaceTime ? 480 : 440;
-      const top = 640;
-      roundRect(ctx, cx - boxW / 2, top + 10, boxW, boxH, 36);
-      ctx.fillStyle = 'rgba(74, 52, 40, 0.24)';
-      ctx.fill();
-      roundRect(ctx, cx - boxW / 2, top, boxW, boxH, 36);
-      ctx.fillStyle = 'rgba(255, 251, 239, 0.96)';
-      ctx.fill();
-      ctx.strokeStyle = '#FFD166';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-
-      ctx.fillStyle = INK;
-      ctx.font = `900 40px ${FONT}`;
-      ctx.fillText(`🏆 ${race.trackMeters} 米竞速颁奖台`, cx, top + 58);
-
-      const top3 = race.rankings.slice(0, 3);
-      const medals = ['🥇 冠军', '🥈 亚军', '🥉 季军'];
-      const rowColors = ['#FFF2CC', '#F2F4F8', '#FCE8DC'];
-      for (let i = 0; i < top3.length; i++) {
-        const item = top3[i];
-        const av = config.avatars[item.avatarIndex] || config.avatars[0];
-        const ry = top + 114 + i * 86;
-        roundRect(ctx, cx - 320, ry, 640, 72, 20);
-        ctx.fillStyle = rowColors[i];
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(74, 52, 40, 0.16)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = INK;
-        ctx.font = `900 26px ${FONT}`;
-        ctx.fillText(`${medals[i]}  ${av.emoji} ${shortLabel(item.nickname, 8)}`, cx - 294, ry + 37, 420);
-
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#B8432A';
-        ctx.font = `800 24px ${FONT}`;
-        const result = item.finished && item.timeSec !== null
-          ? `${item.timeSec.toFixed(1)} 秒冲线`
-          : `${Math.round(item.distanceM)}m`;
-        ctx.fillText(result, cx + 294, ry + 37);
-      }
-
-      ctx.textAlign = 'center';
-      if (race.bestRaceTime) {
-        ctx.fillStyle = race.isNewRecord ? '#D95B43' : '#7D6455';
-        ctx.font = `800 23px ${FONT}`;
-        const recText = race.isNewRecord
-          ? `🎉 刷新本场最快纪录：${race.bestRaceTime.timeSec.toFixed(1)} 秒！`
-          : `⚡ 本场最快纪录：${shortLabel(race.bestRaceTime.nickname, 6)} ${race.bestRaceTime.timeSec.toFixed(1)} 秒`;
-        ctx.fillText(recText, cx, top + boxH - 74);
-      }
-      ctx.fillStyle = '#7D6455';
-      ctx.font = `800 24px ${FONT}`;
-      ctx.fillText(`${Math.max(1, Math.ceil(race.phaseTimer))} 秒后恢复校园跑操`, cx, top + boxH - 36);
+      drawPodiumOverlay(ctx, race, config, elapsed);
       ctx.restore();
     }
   }
