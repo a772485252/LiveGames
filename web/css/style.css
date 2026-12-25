@@ -191,51 +191,120 @@ body {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='%23266339' stroke='%23fffbef' stroke-width='1.5'%3E%3Cellipse cx='5' cy='13' rx='4' ry='5'/%3E%3Cellipse cx='12' cy='6' rx='4' ry='5'/%3E%3Cellipse cx='21' cy='6' rx='4' ry='5'/%3E%3Cellipse cx='27' cy='14' rx='4' ry='5'/%3E%3Cpath d='M16 13C10 13 2 23 6 28Q9 31 16 29Q23 31 26 28C30 23 22 13 16 13Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
-.gift-legend {
+/* 顶部双栏玩法卡（位于跑道上方草地区）+ 右下角独立榜单卡 */
+.guide-pair {
   display: grid;
-  grid-template-columns: auto repeat(3, 1fr);
-  gap: 0.45cqw 1cqw;
-  padding: 0.65cqw 1.4cqw;
-  border-radius: 3cqw;
-  font-size: 2.8cqw;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.4cqw;
 }
 
-.gift-legend.racing {
-  grid-template-columns: auto repeat(4, 1fr);
+.dock-card {
+  background: rgba(255, 251, 239, 0.9);
+  border: 0.3cqw solid rgba(255, 255, 255, 0.92);
+  border-radius: 2.8cqw;
+  padding: 1.1cqw 1.6cqw;
+  box-shadow: 0 4px 14px rgba(74, 52, 40, 0.12);
 }
 
-.legend-item {
-  justify-content: center;
-  gap: 0.8cqw;
+.dock-rank {
+  position: absolute;
+  bottom: 14%;
+  right: 4%;
+  width: 28%;
+  pointer-events: none;
+  z-index: 2;
 }
 
-.legend-item strong {
-  color: #397530;
-  font-size: 3cqw;
+.dock-rank.lead-change {
+  border-color: #ff8b6a;
+  background: rgba(255, 241, 232, 0.95);
 }
 
-.gift-legend > :first-child {
+.dock-title {
+  font-size: 2.55cqw;
+  font-weight: 800;
   color: #a03927;
+  margin-bottom: 0.65cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
 }
 
-.legend-hint {
-  grid-column: 1 / -1;
+.dock-list,
+.rank-track {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5cqw;
+}
+
+.dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8cqw;
+  font-size: 2.4cqw;
+  font-weight: 700;
+  color: var(--ink-brown);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.dock-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6cqw;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-row strong {
+  color: #397530;
+  font-size: 2.45cqw;
+  flex-shrink: 0;
+}
+
+.dock-gifts.racing .dock-row strong {
+  color: #b8432a;
+}
+
+.dock-empty {
+  font-size: 2.35cqw;
+  color: var(--ink-muted);
   text-align: center;
-  font-size: 2.95cqw;
+  padding: 0.6cqw 0;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.rank-viewport {
+  overflow: hidden;
+}
+
+.rank-val {
+  color: #b8432a;
+  font-weight: 800;
+  flex-shrink: 0;
 }
 
 #giftNotice {
   position: absolute;
-  bottom: 0;
+  top: calc(100% + 1cqw);
+  left: 0;
+  z-index: 3;
   width: 100%;
-  padding: 0.7cqw 1cqw;
-  border-radius: 0 0 3cqw 3cqw;
+  padding: 0.85cqw 1.6cqw;
+  border-radius: 999px;
   background: #fff0ce;
+  border: 0.3cqw solid #ffd166;
   color: #913a1c;
-  font-size: 2.9cqw;
+  font-size: 2.95cqw;
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
+  box-shadow: var(--shadow-warm);
 }
 
 #simCommentForm {
@@ -245,28 +314,21 @@ body {
 .legend-icon {
   display: inline-flex;
   justify-content: center;
-  width: 4.6cqw;
-  font-size: 4.6cqw;
+  width: 3.4cqw;
+  font-size: 3.4cqw;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .team-strip {
   opacity: var(--team-opacity, 1);
   bottom: 14%;
+  right: 34%;
   align-items: center;
   display: grid;
-  grid-template-columns: 36% 1fr;
-  padding: 1.5cqw 2cqw;
-  gap: 1.2cqw 2cqw;
-}
-
-.comment-tips {
-  grid-column: 1 / -1;
-  border-top: 0.3cqw solid #e5d9c9;
-  padding-top: 1cqw;
-  color: #397530;
-  text-align: center;
-  font-size: 3cqw;
+  grid-template-columns: 40% 1fr;
+  padding: 1.3cqw 1.8cqw;
+  gap: 1cqw 1.4cqw;
 }
 
 .leader-box {

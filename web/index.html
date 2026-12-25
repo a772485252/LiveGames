@@ -30,11 +30,23 @@
             </div>
           </div>
 
-          <div class="gift-legend" id="giftLegend"></div>
+          <!-- 顶部并排两张玩法卡：位于跑道上方草地区，不挡角色 -->
+          <div class="guide-pair">
+            <div class="dock-card dock-gifts">
+              <div class="dock-title" id="giftDockTitle">🎁 礼物玩法</div>
+              <ul class="dock-list" id="giftDockList"></ul>
+            </div>
+
+            <div class="dock-card dock-commands">
+              <div class="dock-title">💬 免费弹幕</div>
+              <ul class="dock-list" id="cmdDockList"></ul>
+            </div>
+          </div>
+
           <div id="giftNotice" role="status" hidden></div>
         </section>
 
-        <!-- 横向跑道下方的领队和排队名单 -->
+        <!-- 横向跑道左下方的领队和排队名单 -->
         <aside class="team-strip">
           <div class="leader-box">
             <span class="leader-tag">领队</span>
@@ -46,7 +58,14 @@
             <div id="queueHeader"></div>
             <ul id="queueList" class="queue-list"></ul>
           </div>
-          <div class="comment-tips">发弹幕「找我」高亮自己 ·「跳」起跳 ·「加油」<span id="cheerEffect">助威</span></div>
+        </aside>
+
+        <!-- 右下角榜单卡片：休闲显示历史排行，竞速自动切为实时排行 -->
+        <aside class="dock-card dock-rank" id="dockRank">
+          <div class="dock-title" id="rankTitle">🏆 历史排行</div>
+          <div class="rank-viewport">
+            <ul class="rank-track" id="rankTrack"></ul>
+          </div>
         </aside>
       </div>
     </main>
@@ -75,7 +94,7 @@
       </div>
 
       <div class="sim-section">
-        <div class="sim-label">免费弹幕 · 加入、小猫、墨镜、原始款、跑步</div>
+        <div class="sim-label">免费弹幕 · 加入、换角色、换装扮、换服饰、跑步</div>
         <form id="simCommentForm" class="sim-user-row">
           <input id="simCommand" aria-label="弹幕指令" value="加入" maxlength="20" />
           <button class="btn btn-soft" type="submit">发送弹幕</button>

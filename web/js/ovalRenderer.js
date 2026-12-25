@@ -6,18 +6,24 @@
 
   // 椭圆镜头：全员沿 4 赛道逆时针真绕圈，人多时使用
   class OvalRenderer {
-    constructor(ctx, config) {
+    constructor(ctx, config, cfg = config.oval) {
       this.ctx = ctx;
       this.config = config;
-      this.cfg = config.oval;
+      this.cfg = cfg;
+      this.worldWidth = cfg.width || config.stage.width;
+      this.worldHeight = cfg.height || config.stage.height;
       const { cx, cy } = this.cfg;
-      this.panel = { left: cx - 180, right: cx + 180, top: cy - 280, bottom: cy + 220 };
+      this.panel = { left: cx - 175, right: cx + 175, top: cy - 135, bottom: cy + 135 };
       this.elapsed = 0;
       this.view = new Map(); // runnerId -> { row, lane } 仅用于平滑移动
       this.props = this._generateProps();
       const gifts = Object.values(config.gifts);
-      this.casualGifts = gifts.filter(g => !g.boostSec);
-      this.raceGifts = gifts.filter(g => g.boostSec);
+      this.casualGifts = gifts.filter(g => g.actionLabel);
+      this.raceGifts = [
+        { icon: '🪄', name: '任意仙女棒', desc: '×1.5 · +2秒' },
+        { icon: '💊', name: '能力药丸', desc: '滑板×1.75 · 3秒' },
+        { icon: '✨', name: '魔法镜', desc: '单车×2 · 3秒' },
+      ];
     }
 
     get innerCornerR() {
@@ -38,15 +44,19 @@
     }
 
     _generateProps() {
-      const { width, height } = this.config.stage;
+      const width = this.worldWidth;
+      const height = this.worldHeight;
+      const isWorld = !!this.cfg.width;
       const { cx, cy, halfW, halfH, cornerR } = this.cfg;
       const straightX = halfW - cornerR;
       const straightY = halfH - cornerR;
       const rand = P.seededRandom(42);
       const items = [];
-      for (let i = 0; i < 90; i++) {
+      const count = isWorld ? 180 : 90;
+      const topPad = isWorld ? 48 : 460;
+      for (let i = 0; i < count; i++) {
         const x = 24 + rand() * (width - 48);
-        const y = 460 + rand() * (height - 490);
+        const y = topPad + rand() * (height - topPad - 30);
         const dx = Math.max(0, Math.abs(x - cx) - straightX);
         const dy = Math.max(0, Math.abs(y - cy) - straightY);
         if (Math.hypot(dx, dy) < cornerR + 24) continue;
@@ -54,7 +64,7 @@
           x,
           y,
           kind: i % 4 === 0 ? 'flower' : 'tuft',
-          scale: 0.72 + rand() * 0.45,
+          scale: (isWorld ? 0.95 : 0.72) + rand() * 0.45,
           tint: i % 2 === 0 ? '#92C6A8' : '#82BA9A',
         });
       }
@@ -140,7 +150,30 @@
     }
 
     _drawField(ctx) {
-      const { width, height } = this.config.stage;
+      const width = this.worldWidth;
+      const height = this.worldHeight;
+      if (this.cfg.width) {
+        // 大操场采用纯草地底色，与镜头边缘无缝衔接
+        ctx.fillStyle = '#CDEBD9';
+        ctx.fillRect(0, 0, width, height);
+        for (const p of this.props) {
+          if (p.kind === 'tuft') P.drawTuft(ctx, p.x, p.y, p.scale, p.tint);
+          else P.drawFlower(ctx, p.x, p.y, p.scale);
+        }
+        const { cx, cy, halfW, halfH } = this.cfg;
+        P.drawGrandstand(ctx, cx - halfW - 40, cy - halfH + 80, 0.78);
+        P.drawGrandstand(ctx, cx + halfW + 40, cy + halfH - 80, 0.78);
+        P.drawTree(ctx, cx + halfW + 60, cy - halfH + 60, 1.05);
+        P.drawTree(ctx, cx + halfW + 130, cy - halfH + 170, 0.88);
+        P.drawPennants(ctx, cx + halfW + 70, cy - halfH + 260);
+        P.drawTree(ctx, cx - halfW - 70, cy + halfH - 60, 1.08);
+        P.drawTree(ctx, cx - halfW - 140, cy + halfH - 180, 0.85);
+        P.drawTree(ctx, cx - halfW - 60, cy - 320, 0.92);
+        P.drawTree(ctx, cx + halfW + 70, cy + 300, 0.96);
+        P.drawPennants(ctx, cx - halfW - 75, cy + 280);
+        return;
+      }
+
       const grad = ctx.createLinearGradient(0, 0, 0, height);
       grad.addColorStop(0, '#D9F2E3');
       grad.addColorStop(0.5, '#CDEBD9');
@@ -324,7 +357,7 @@
       ctx.strokeStyle = 'rgba(255, 253, 247, 0.5)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.round(Math.min(innerW, innerH) * 0.44), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -353,96 +386,31 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // 1) 顶部免费弹幕互动轮播提示（竞速阶段切换暖橙提醒）
-      const race = snapshot.race;
-      const tips = [
-        '发「找我」点亮自己的小动物',
-        '发「跳一下」让自己的小动物起跳',
-        '发「加油」为自己的小动物助威',
-        '发「加入」免费跑操',
-        '发「柴犬」「小兔」「小猫」换角色',
-        '发「墨镜」「青蛙帽」换装，发「跑步」下车',
-      ];
-      const isRaceActive = race.phase !== 'idle';
-      let tipText = '';
-      if (race.phase === 'countdown') {
-        tipText = `🏁 发令倒计时 ${Math.max(1, Math.ceil(race.phaseTimer))}s`;
-      } else if (race.phase === 'racing') {
-        const cfg = this.config.race;
-        tipText = `×${cfg.freeMultiplier} · 加油 +${cfg.cheerDurationSec}秒 · 每${cfg.likesPerBoost}赞 +${cfg.likeDurationSec}秒`;
-      } else if (race.phase === 'podium') {
-        tipText = `🏆 颁奖中 · ${Math.max(1, Math.ceil(race.phaseTimer))}s 后恢复跑操`;
-      } else {
-        tipText = tips[Math.floor(this.elapsed / 4) % tips.length];
-      }
-      P.roundRect(ctx, -w / 2 + 16, 16, w - 32, 48, 16);
-      ctx.fillStyle = isRaceActive ? '#FFE7D8' : '#EEF7E3';
-      ctx.fill();
-      ctx.strokeStyle = isRaceActive ? '#FF9A76' : '#C9E4A8';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = isRaceActive ? '#9E3818' : '#386224';
-      ctx.font = `800 20px ${P.FONT}`;
-      ctx.fillText(tipText, 0, 41, w - 52);
-
-      // 直接复用跑道上的领队和动画时钟。
+      // 内场大屏只展示领队与排队状态，礼物与弹幕由顶部常驻卡片统一展示避免重复。
+      const isRaceActive = snapshot.race.phase !== 'idle';
       if (leader) {
         P.drawCharacter(ctx, {
-          x: -86, y: 241, r: leader, scale: 1.24, leader: true, highlighted: true,
+          x: -82, y: 184, r: leader, scale: 1.24, leader: true, highlighted: true,
         }, this.config, this.elapsed, isRaceActive);
       }
-      const textX = leader ? 77 : 0;
-      P.roundRect(ctx, textX - 58, 108, 116, 34, 17);
+      const textX = leader ? 74 : 0;
+      P.roundRect(ctx, textX - 58, 52, 116, 34, 17);
       ctx.fillStyle = '#FFD166';
       ctx.fill();
       ctx.fillStyle = P.INK;
       ctx.font = `800 20px ${P.FONT}`;
-      ctx.fillText('★ 领队', textX, 126);
+      ctx.fillText('★ 领队', textX, 70);
 
       ctx.font = `900 27px ${P.FONT}`;
-      ctx.fillText(leader ? P.shortLabel(leader.nickname, 6) : '虚位以待', textX, 174, 166);
+      ctx.fillText(leader ? P.shortLabel(leader.nickname, 6) : '虚位以待', textX, 118, 166);
 
       ctx.fillStyle = '#715647';
       ctx.font = `700 20px ${P.FONT}`;
       if (queue.length) {
-        ctx.fillText(`排队 ${queue.length} 人`, textX, 216, 166);
-        ctx.fillText(`下一位 ${P.shortLabel(queue[0].nickname, 4)}`, textX, 247, 166);
+        ctx.fillText(`排队 ${queue.length} 人`, textX, 162, 166);
+        ctx.fillText(`下一位 ${P.shortLabel(queue[0].nickname, 4)}`, textX, 194, 166);
       } else {
-        ctx.fillText(leader ? '暂无排队' : '发「加入」领跑', textX, 222);
-      }
-
-      // 3) 下段：两列图文礼物玩法表
-      P.roundRect(ctx, -w / 2 + 16, 310, w - 32, 34, 12);
-      ctx.fillStyle = '#4A3428';
-      ctx.fill();
-      ctx.fillStyle = '#FFFDF7';
-      ctx.font = `800 19px ${P.FONT}`;
-      const racing = race.phase === 'racing';
-      if (isRaceActive && !racing) {
-        ctx.fillText('感谢大家参与', 0, 328);
-        ctx.restore();
-        return;
-      }
-      const title = racing ? `⚡ 礼物 ×${this.config.race.giftMultiplier} · 时长可累加`
-        : '休闲礼物 · 发「加入」免费同跑';
-      ctx.fillText(title, 0, 328);
-
-      const gifts = racing ? this.raceGifts : this.casualGifts;
-      ctx.textAlign = 'left';
-      for (let i = 0; i < gifts.length; i++) {
-        const g = gifts[i];
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const gx = -w / 2 + 24 + col * (w / 2 - 16);
-        const gy = 370 + row * 48;
-        ctx.font = `700 26px ${P.FONT}`;
-        ctx.fillText(g.icon, gx, gy + 2);
-        ctx.fillStyle = P.INK;
-        ctx.font = `800 18px ${P.FONT}`;
-        ctx.fillText(g.name, gx + 34, gy - 8, 108);
-        ctx.fillStyle = '#B8432A';
-        ctx.font = `700 16px ${P.FONT}`;
-        ctx.fillText(racing ? `加速 +${g.boostSec}秒` : g.actionLabel, gx + 34, gy + 14, 108);
+        ctx.fillText(leader ? '暂无排队' : '发「加入」领跑', textX, 168);
       }
 
       ctx.restore();
@@ -467,9 +435,13 @@
         seen.add(r.id);
 
         const pt = this._trackPoint(snapshot.lapProgressFloat - v.row * gap, v.lane);
-        if (camera) camera.project(pt);
+        if (camera) {
+          camera.project(pt);
+          if (camera.cull && camera.cull(pt)) return;
+        }
         const leader = r === snapshot.leader;
-        items.push({ r, ...pt, leader, highlighted: leader || r.highlightTimer > 0 });
+        const champion = r.id === snapshot.race.championId;
+        items.push({ r, ...pt, leader, champion, highlighted: leader || r.highlightTimer > 0 });
       };
       snapshot.lanes.forEach((lane, i) => lane.forEach((r, row) => add(r, row, i)));
       if (snapshot.leader) add(snapshot.leader, -0.9, (this.laneCount - 1) / 2);
@@ -496,8 +468,10 @@
 
       const seen = new Set();
       const items = [];
-      for (const entry of race.rankings) {
-        const { runner: r, boostKind } = entry;
+      let offscreenFind = null;
+      for (let idx = 0; idx < race.rankings.length; idx++) {
+        const entry = race.rankings[idx];
+        const { runner: r, boostKind, boostMult, boostVehicle } = entry;
         const laneIdx = race.laneMap.get(r.id) ?? 0;
         const targetProgress = entry.distanceM / this.config.gameplay.lapMeters;
         let v = this.view.get(r.id);
@@ -509,9 +483,17 @@
         seen.add(r.id);
 
         const pt = this._trackPoint(targetProgress, v.lane);
-        if (camera) camera.project(pt);
+        if (camera) {
+          camera.project(pt);
+          if (camera.cull && camera.cull(pt)) {
+            if (r.finding && r.highlightTimer > 0 && (!offscreenFind || r.highlightTimer > offscreenFind.r.highlightTimer)) {
+              offscreenFind = { r, rank: idx + 1, pt };
+            }
+            continue;
+          }
+        }
         items.push({
-          r, boostKind,
+          r, boostKind, boostMult, boostVehicle,
           ...pt,
           leader: r.id === firstId,
           highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
@@ -524,6 +506,12 @@
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
       P.drawTeam(ctx, items, this.config, this.elapsed, base, true);
+      if (offscreenFind) {
+        const { r, rank, pt } = offscreenFind;
+        const { width, height } = this.config.stage;
+        const arrow = pt.y < 320 ? '↑' : pt.y > height ? '↓' : pt.x < 0 ? '←' : '→';
+        P.drawFindHint(ctx, `${arrow} ${P.shortLabel(r.nickname, 6)} 在第 ${rank} 名，发「加油」或点赞冲上来！`, this.config);
+      }
     }
   }
 

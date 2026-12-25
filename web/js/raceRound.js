@@ -14,46 +14,64 @@
     join(runner, distanceM) {
       if (this.entries.has(runner.id)) return;
       this.entries.set(runner.id, {
-        runner, distanceM, likes: 0, cheerCooldown: 0, freeSec: 0, giftSec: 0,
+        runner, distanceM, likes: 0, cheerCooldown: 0,
+        boostKind: null, boostMult: 1, boostVehicle: null, boostSec: 0,
       });
+    }
+
+    // 单一加速态，不顺延；高倍率加速期间不被低倍率覆盖。
+    _applyBoost(entry, kind, mult, durationSec, vehicle = null, mode = 'add') {
+      if (entry.boostSec > 0 && mult < entry.boostMult) return false;
+      if (entry.boostSec > 0 && entry.boostKind === kind && entry.boostMult === mult) {
+        entry.boostSec = mode === 'refresh'
+          ? Math.max(entry.boostSec, durationSec)
+          : entry.boostSec + durationSec;
+        if (vehicle) entry.boostVehicle = vehicle;
+      } else {
+        entry.boostKind = kind;
+        entry.boostMult = mult;
+        entry.boostVehicle = vehicle;
+        entry.boostSec = durationSec;
+      }
+      return true;
     }
 
     cheer(id) {
       const entry = this.entries.get(id);
-      if (!entry || entry.cheerCooldown > 0) return false;
+      if (!entry || entry.cheerCooldown > 0 || entry.distanceM >= this.config.trackMeters) return false;
       entry.cheerCooldown = this.config.cheerCooldownSec;
-      entry.freeSec = Math.max(entry.freeSec, this.config.cheerDurationSec);
-      return true;
+      return this._applyBoost(entry, 'free', this.config.freeMultiplier, this.config.cheerDurationSec, null, 'refresh');
     }
 
     addLikes(id, count) {
       const entry = this.entries.get(id);
       if (!entry || entry.distanceM >= this.config.trackMeters) return 0;
-      const { likesPerBoost, likeDurationSec } = this.config;
+      const { likesPerBoost, likeDurationSec, freeMultiplier } = this.config;
       const total = entry.likes + count;
       const boosts = Math.floor(total / likesPerBoost);
       entry.likes = total % likesPerBoost;
-      entry.freeSec += boosts * likeDurationSec;
-      return boosts;
+      if (boosts <= 0) return 0;
+      return this._applyBoost(entry, 'free', freeMultiplier, boosts * likeDurationSec, null, 'add') ? boosts : 0;
     }
 
-    addGift(id, durationSec) {
+    addGift(id, durationSec, mult = this.config.giftMultiplier, vehicle = null) {
       const entry = this.entries.get(id);
-      if (!entry) return;
-      entry.giftSec += durationSec;
+      if (!entry || entry.distanceM >= this.config.trackMeters) return false;
+      return this._applyBoost(entry, 'gift', mult, durationSec, vehicle, 'add');
     }
 
     tick(dtSec, baseSpeedMps) {
-      const { freeMultiplier, giftMultiplier } = this.config;
       for (const entry of this.entries.values()) {
         if (entry.distanceM >= this.config.trackMeters) continue;
-        // 分段结算跨越道具到期的帧，礼物优先，免费时间留到道具结束后用。
-        const gift = Math.min(entry.giftSec, dtSec);
-        const free = Math.min(entry.freeSec, dtSec - gift);
-        entry.distanceM += baseSpeedMps *
-          (dtSec + gift * (giftMultiplier - 1) + free * (freeMultiplier - 1));
-        entry.giftSec -= gift;
-        entry.freeSec -= free;
+        const active = Math.min(entry.boostSec, dtSec);
+        entry.distanceM += baseSpeedMps * (dtSec + active * (entry.boostMult - 1));
+        entry.boostSec -= active;
+        if (entry.boostSec <= 0) {
+          entry.boostSec = 0;
+          entry.boostKind = null;
+          entry.boostMult = 1;
+          entry.boostVehicle = null;
+        }
         entry.cheerCooldown = Math.max(0, entry.cheerCooldown - dtSec);
       }
     }

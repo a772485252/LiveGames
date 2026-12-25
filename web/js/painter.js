@@ -42,22 +42,24 @@
   // ---------- 角色 ----------
 
   // facing: -1 朝左（素材默认），1 朝右（仅翻转本体，文字另画不镜像）
-  function drawCharacter(ctx, item, config, elapsed, raceActive) {
-    const { x, y, r: runner, scale, facing, highlighted, leader, heading = Math.PI } = item;
+  function drawCharacter(ctx, item, config, elapsed) {
+    const { x, y, r: runner, scale, facing, highlighted, leader } = item;
     const { runSheet: sheet, skateSheet, bikeSheet, wardrobe } = config.avatars[runner.avatarIndex];
     const { run, skate, bike, pawMasks } = images[runner.avatarIndex];
-    const vehicle = raceActive ? 'run' : config.vehicles[runner.vehicleIndex].id;
+    const vehicle = item.boostVehicle || config.vehicles[runner.vehicleIndex].id;
     const skating = vehicle === 'skate' && skate.naturalWidth > 0;
     const cycling = vehicle === 'bike' && bike.naturalWidth > 0;
     const sprite = cycling ? bike : skating ? skate : run;
-    const outfit = raceActive ? 'plain' : config.outfits[runner.outfitIndex].id;
+    const outfit = config.outfits[runner.outfitIndex].id;
     const accessory = wardrobe[outfit];
     const { cell, size, anchors } = sheet;
     const columns = cycling ? config.cycling.columns : skating ? skateSheet.columns : sheet.columns;
-    const phase = (elapsed * sheet.fps + runner.phaseOffset * 0.08) % anchors.length;
+    // 竞速加速时以更高步频播放动作，代替速度线特效；动作倍率设上限避免过高帧率闪烁。
+    const speedMult = Math.min(2.2, item.boostMult || 1);
+    const phase = (elapsed * sheet.fps * speedMult + runner.phaseOffset * 0.08) % anchors.length;
     let frame = Math.floor(phase);
     let glide = 0;
-    const motionTime = elapsed + runner.phaseOffset;
+    const motionTime = elapsed * speedMult + runner.phaseOffset;
     if (cycling) {
       const { cycleSec, frames } = config.cycling;
       frame = Math.floor((motionTime % cycleSec) / cycleSec * frames);
@@ -105,27 +107,6 @@
         ctx.ellipse(0, 32, 50 * pulse, 20 * pulse, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
-    }
-
-    const boost = item.boostKind;
-    if (boost) {
-      const gift = boost === 'gift';
-      const strength = 0.8 + 0.2 * Math.sin(motionTime * 16);
-      const length = gift ? strength * 1.3 : strength;
-      ctx.save();
-      ctx.translate(0, -10 - jumpArc);
-      ctx.rotate(heading);
-      ctx.globalAlpha = strength;
-      ctx.strokeStyle = gift ? '#FFD45C' : '#BDEFFF';
-      ctx.lineWidth = gift ? 6 : 4;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let i = -1; i <= 1; i++) {
-        ctx.moveTo(-24, 12 * i);
-        ctx.lineTo(-36 - (i === 0 ? 50 : 30) * length, 12 * i);
-      }
-      ctx.stroke();
-      ctx.restore();
     }
 
     ctx.fillStyle = 'rgba(74, 52, 40, 0.22)';
@@ -290,18 +271,19 @@
     }
   }
 
-  function getNameplate({ r: runner, leader, highlighted }) {
+  function getNameplate({ r: runner, leader, highlighted, champion }) {
     const finding = runner.highlightTimer > 0 && runner.finding;
     let plates = nameplateCache.get(runner);
     if (!plates) {
       plates = new Map();
       nameplateCache.set(runner, plates);
     }
-    const key = (leader ? 'leader' : highlighted ? 'highlight' : 'normal') + (finding ? ':find' : '');
+    const key = (leader ? 'leader' : highlighted ? 'highlight' : 'normal')
+      + (finding ? ':find' : '') + (champion ? ':champ' : '');
     let canvas = plates.get(key);
     if (!canvas) {
       canvas = document.createElement('canvas');
-      paintNameplate(canvas, runner, leader, highlighted, finding);
+      paintNameplate(canvas, runner, leader, highlighted, finding, champion);
       plates.set(key, canvas);
     }
     return canvas;
@@ -312,9 +294,9 @@
     return chars.length > maxChars ? chars.slice(0, maxChars).join('') + '…' : text;
   }
 
-  function paintNameplate(canvas, runner, leader, highlighted, finding) {
+  function paintNameplate(canvas, runner, leader, highlighted, finding, champion) {
     const ctx = canvas.getContext('2d');
-    const label = runner.nickname;
+    const label = champion ? `🏆 ${runner.nickname}` : runner.nickname;
     const full = leader || highlighted;
     const fontSize = full ? 22 : 19;
     const pillH = full ? 30 : 25;
@@ -407,6 +389,26 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y + 1);
+    ctx.restore();
+  }
+
+  // 屏外发「找我」时的方向与名次提示胶囊（位于底部安全区上方）
+  function drawFindHint(ctx, text, config) {
+    const { width, height } = config.stage;
+    ctx.save();
+    ctx.font = `800 24px ${FONT}`;
+    const w = Math.min(width - 80, ctx.measureText(text).width + 52);
+    const y = height - 300;
+    roundRect(ctx, width / 2 - w / 2, y - 26, w, 52, 999);
+    ctx.fillStyle = 'rgba(74, 52, 40, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = '#FFD166';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = CREAM;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width / 2, y + 1, w - 32);
     ctx.restore();
   }
 
@@ -626,37 +628,14 @@
     }
 
     if (race.phase === 'racing') {
-      const top3 = race.rankings.slice(0, 3);
-      const medals = ['🥇', '🥈', '🥉'];
-      const parts = top3.map((item, idx) =>
-        `${medals[idx]} ${shortLabel(item.nickname, 5)} ${item.finished ? '已冲线' : Math.floor(item.distanceM) + 'm'}`
-      );
-      if (race.graceTimer !== null) {
-        parts.push(`⏱ 收尾 ${Math.max(1, Math.ceil(race.graceTimer))}s`);
-      }
-      if (!snapshot.runners.length) parts.push('送竞速礼物加入');
-      const text = parts.join('   ');
-      if (text) {
-        ctx.font = `800 24px ${FONT}`;
-        const w = Math.min(width - 72, Math.max(460, ctx.measureText(text).width + 56));
-        const y = 492;
-        roundRect(ctx, cx - w / 2, y - 28, w, 56, 999);
-        ctx.fillStyle = 'rgba(74, 52, 40, 0.88)';
-        ctx.fill();
-        ctx.strokeStyle = '#FFD166';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.fillStyle = CREAM;
-        ctx.fillText(text, cx, y + 1, w - 36);
-      }
       ctx.restore();
       return;
     }
 
     if (race.phase === 'podium') {
       const boxW = 760;
-      const boxH = 440;
-      const top = 660;
+      const boxH = race.bestRaceTime ? 480 : 440;
+      const top = 640;
       roundRect(ctx, cx - boxW / 2, top + 10, boxW, boxH, 36);
       ctx.fillStyle = 'rgba(74, 52, 40, 0.24)';
       ctx.fill();
@@ -700,6 +679,14 @@
       }
 
       ctx.textAlign = 'center';
+      if (race.bestRaceTime) {
+        ctx.fillStyle = race.isNewRecord ? '#D95B43' : '#7D6455';
+        ctx.font = `800 23px ${FONT}`;
+        const recText = race.isNewRecord
+          ? `🎉 刷新本场最快纪录：${race.bestRaceTime.timeSec.toFixed(1)} 秒！`
+          : `⚡ 本场最快纪录：${shortLabel(race.bestRaceTime.nickname, 6)} ${race.bestRaceTime.timeSec.toFixed(1)} 秒`;
+        ctx.fillText(recText, cx, top + boxH - 74);
+      }
       ctx.fillStyle = '#7D6455';
       ctx.font = `800 24px ${FONT}`;
       ctx.fillText(`${Math.max(1, Math.ceil(race.phaseTimer))} 秒后恢复校园跑操`, cx, top + boxH - 36);
@@ -726,6 +713,7 @@
     shortLabel,
     drawRaceOverlay,
     drawBadge,
+    drawFindHint,
     drawTuft,
     drawFlower,
     drawTree,

@@ -272,7 +272,7 @@
           seen.add(r.id);
 
           items.push({
-            r, x: v.x, y: v.y, leader: false, highlighted: r.highlightTimer > 0,
+            r, x: v.x, y: v.y, leader: false, champion: r.id === snapshot.race.championId, highlighted: r.highlightTimer > 0,
           });
         }
       }
@@ -291,7 +291,7 @@
         seen.add(r.id);
 
         items.push({
-          r, x: v.x, y: v.y, leader: true, highlighted: true,
+          r, x: v.x, y: v.y, leader: true, champion: r.id === snapshot.race.championId, highlighted: true,
         });
       }
 
@@ -317,9 +317,11 @@
       const seen = new Set();
       const items = [];
       let hidden = 0;
+      let offscreenFind = null;
 
-      for (const entry of race.rankings) {
-        const { runner: r, boostKind } = entry;
+      for (let idx = 0; idx < race.rankings.length; idx++) {
+        const entry = race.rankings[idx];
+        const { runner: r, boostKind, boostMult, boostVehicle } = entry;
         const laneIdx = race.laneMap.get(r.id) ?? 0;
         const tx = leaderX + (race.leaderDist - entry.distanceM) * pxPerMeter;
         const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
@@ -334,10 +336,13 @@
 
         if (v.x > width + 110) {
           hidden++;
+          if (r.finding && r.highlightTimer > 0 && (!offscreenFind || r.highlightTimer > offscreenFind.r.highlightTimer)) {
+            offscreenFind = { r, rank: idx + 1 };
+          }
           continue;
         }
         items.push({
-          r, boostKind,
+          r, boostKind, boostMult, boostVehicle,
           x: v.x,
           y: v.y,
           leader: r.id === firstId,
@@ -351,6 +356,10 @@
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
       P.drawTeam(ctx, items, this.config, this.elapsed, base, true);
+      if (offscreenFind) {
+        const { r, rank } = offscreenFind;
+        P.drawFindHint(ctx, `→ ${P.shortLabel(r.nickname, 6)} 在第 ${rank} 名，发「加油」或点赞冲上来！`, this.config);
+      }
       return hidden;
     }
 

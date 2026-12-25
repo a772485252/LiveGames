@@ -21,13 +21,17 @@
         likePrompt: document.getElementById('likePrompt'),
         progressFill: document.getElementById('progressFill'),
         progressPct: document.getElementById('progressPct'),
-        giftLegend: document.getElementById('giftLegend'),
+        dockRank: document.getElementById('dockRank'),
+        rankTitle: document.getElementById('rankTitle'),
+        rankTrack: document.getElementById('rankTrack'),
+        giftDockTitle: document.getElementById('giftDockTitle'),
+        giftDockList: document.getElementById('giftDockList'),
+        cmdDockList: document.getElementById('cmdDockList'),
         notice: document.getElementById('giftNotice'),
         command: document.getElementById('simCommand'),
         leaderAvatar: document.getElementById('leaderAvatar'),
         leaderName: document.getElementById('leaderName'),
         queueHeader: document.getElementById('queueHeader'),
-        cheerEffect: document.getElementById('cheerEffect'),
         queueList: document.getElementById('queueList'),
         simUserInput: document.getElementById('simUserInput'),
         btnPickNew: document.getElementById('btnPickNew'),
@@ -48,9 +52,11 @@
 
       this.els.likePrompt.textContent = `👍 点赞开启 ${config.race.trackMeters} 米竞速`;
       this.notices = [];
+      this.rankKey = '';
       this.eventBus.on('gift:notice', gift => this._queueNotice(gift));
       this.eventBus.on('sim:reset', () => {
         this.notices.length = 0;
+        this.rankKey = '';
         clearTimeout(this.noticeTimer);
         this.noticeTimer = null;
         this.els.notice.hidden = true;
@@ -107,7 +113,7 @@
       const { user, giftId, count, boost, effect } = this.notices.shift();
       const name = Array.from(user.nickname).slice(0, 7).join('');
       const label = this.config.gifts[giftId].name;
-      const result = boost ? `加速 +${boost}秒` : effect;
+      const result = boost ? `${effect} +${boost}秒` : effect;
       el.textContent = result ? `${name} · ${label} ×${count} · ${result}` : `感谢${name}送出的${label} ×${count}`;
       // 高峰时合并积压的致谢，效果已在到达时逐条结算。
       if (this.notices.length > 5) {
@@ -121,36 +127,77 @@
     _buildGiftPanels(phase) {
       this.giftPhase = phase;
       const racing = phase === 'racing';
-      this.els.cheerEffect.textContent = racing ? '加速' : '助威';
       const race = this.config.race;
       const gifts = phase === 'idle' || racing
-        ? Object.values(this.config.gifts).filter(g => Boolean(g.boostSec) === racing) : [];
-      this.els.giftLegend.classList.toggle('racing', racing);
+        ? Object.values(this.config.gifts).filter(g => racing ? Boolean(g.boostSec) : Boolean(g.actionLabel)) : [];
       const icon = g => g.wandColor
         ? `<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true" stroke="#60402f" stroke-width="1.6" stroke-linejoin="round">
             <path d="M4 26L17 13l3 3L7 29z" fill="#ffd697"/>
             <path d="M17 2l5 5 7-1-3 7 3 6-7-1-5 5-1-7-7-3 7-4z" fill="${g.wandColor}"/>
             <path d="M6 5v6M3 8h6M25 23v6M22 26h6" stroke="${g.wandColor}" stroke-linecap="round" stroke-width="2.5"/>
           </svg>`
-        : g.icon;
-      const hint = racing
-        ? `发「加油」+${race.cheerDurationSec}秒（冷却${race.cheerCooldownSec}秒） · 每${race.likesPerBoost}赞 +${race.likeDurationSec}秒`
-        : '发「加入」免费跑操 · 发「小兔」「墨镜」换形象';
-      this.els.giftLegend.innerHTML = gifts.length
-        ? `<span>${racing ? '加速 ×' + race.giftMultiplier : '休闲礼物'}</span>` + gifts.map(g =>
-          `<span class="legend-item"><span class="legend-icon" role="img" aria-label="${g.name}">${icon(g)}</span><strong>${racing ? '+' + g.boostSec + '秒' : g.actionLabel}</strong></span>`
-        ).join('') + `<span class="legend-hint">${hint}</span>`
-        : `<span class="legend-hint">${phase === 'countdown' ? '准备起跑 · 开赛后发「加油」加速' : '本场已结束 · 即将恢复跑操'}</span>`;
+        : g.id === 'mirror'
+          ? `<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true" stroke="#60402f" stroke-width="1.7" stroke-linejoin="round">
+              <ellipse cx="16" cy="12" rx="8.5" ry="10" fill="#ffd86b"/>
+              <ellipse cx="16" cy="12" rx="6" ry="7.4" fill="#c9f1ff"/>
+              <path d="M13 8.5l2.5-2.2M13 12.5l5-4.5" stroke="#fff" stroke-linecap="round" stroke-width="1.8"/>
+              <rect x="13.8" y="21.5" width="4.4" height="8" rx="2.2" fill="#ff9fb8"/>
+            </svg>`
+          : g.icon;
+
+      // 右侧角礼物玩法卡片
+      const giftCard = this.els.giftDockList.parentElement;
+      giftCard.classList.toggle('racing', racing);
+      this.els.giftDockTitle.textContent = racing ? '⚡ 礼物加速' : '🎁 礼物玩法';
+      const giftRows = racing
+        ? [
+            { gift: this.config.gifts.heart, name: '任意棒', effect: '×1.5·2s' },
+            { gift: this.config.gifts.sunglasses, name: '药丸', effect: '滑板×1.75' },
+            { gift: this.config.gifts.mirror, name: '魔法镜', effect: '单车×2' },
+          ]
+        : [
+            { gift: this.config.gifts.firework, name: '蓝棒', effect: '滑板' },
+            { gift: this.config.gifts.pinwheel, name: '黄棒', effect: '自行车' },
+            { gift: this.config.gifts.sunglasses, name: '药丸', effect: '抢领跑' },
+          ];
+      this.els.giftDockList.innerHTML = giftRows.map(({ gift: g, name, effect }) =>
+        `<li class="dock-row"><span class="dock-row-left"><span class="legend-icon" aria-hidden="true">${icon(g)}</span>${name}</span><strong>${effect}</strong></li>`
+      ).join('');
+
+      // 右侧角弹幕说明卡片
+      const likesToJoin = this.config.gameplay.likesToJoin;
+      const cmdRows = racing
+        ? [
+            ['「加油」', `×${race.freeMultiplier}·${race.cheerDurationSec}s`],
+            [`每${race.likesPerBoost}赞`, `×${race.freeMultiplier}·${race.likeDurationSec}s`],
+            [`「加入」/${likesToJoin}赞`, '参战'],
+            ['「找我」', '定位'],
+          ]
+        : [
+            [`「加入」/${likesToJoin}赞`, '上场'],
+            ['「换角色」', '换动物'],
+            ['「换装扮」', '换配饰'],
+            ['「找我」「跳」', '互动'],
+          ];
+      this.els.cmdDockList.innerHTML = cmdRows.map(([cmd, desc]) =>
+        `<li class="dock-row"><span class="dock-row-left">${cmd}</span><strong>${desc}</strong></li>`
+      ).join('');
 
       this.els.simGiftButtons.parentElement.hidden = !gifts.length;
       this.els.simGiftButtons.innerHTML = gifts
         .map(
-          (g, idx) => `
+          (g, idx) => {
+            const mult = g.boostMult || race.giftMultiplier;
+            const desc = racing
+              ? `${g.boostLabel || '加速'}×${mult} ${g.boostSec}秒`
+              : g.actionLabel;
+            return `
           <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
             <span class="gift-emoji">${icon(g)}</span>
             <span>${g.name}</span>
-            <span class="gift-desc">${racing ? `×${race.giftMultiplier} 加速${g.boostSec}秒` : g.actionLabel}</span>
-          </button>`
+            <span class="gift-desc">${desc}</span>
+          </button>`;
+          }
         )
         .join('');
     }
@@ -394,8 +441,53 @@
       }
     }
 
+    _syncRankDock(snapshot) {
+      const race = snapshot.race;
+      const racing = race.phase === 'racing';
+      const title = racing
+        ? (race.graceTimer !== null
+          ? `⚡ 实时榜 ⏱${Math.max(1, Math.ceil(race.graceTimer))}s`
+          : race.leadChangeTimer > 0 ? '🔥 实时榜 · 易主' : '⚡ 实时排行')
+        : '🏆 历史排行';
+      if (this.els.rankTitle.textContent !== title) this.els.rankTitle.textContent = title;
+      this.els.dockRank.classList.toggle('lead-change', racing && race.leadChangeTimer > 0);
+
+      const medals = ['🥇', '🥈', '🥉'];
+      const rows = racing
+        ? race.rankings.slice(0, 5).map((item, idx) => ({
+            id: item.id,
+            prefix: medals[idx] || `${idx + 1}.`,
+            name: LiveApp.Painter.shortLabel(item.nickname, 5),
+            val: item.finished ? '冲线' : '',
+          }))
+        : (race.history || []).slice(0, 5).map((item, idx) => ({
+            id: item.id,
+            prefix: medals[idx] || `${idx + 1}.`,
+            name: LiveApp.Painter.shortLabel(item.nickname, 5),
+            val: `${item.timeSec.toFixed(1)}s`,
+          }));
+
+      const track = this.els.rankTrack;
+      if (!rows.length) {
+        if (this.rankKey !== 'empty') {
+          this.rankKey = 'empty';
+          track.innerHTML = '<li class="dock-empty">暂无纪录<br>满200赞开赛</li>';
+        }
+        return;
+      }
+
+      const key = (racing ? 'r:' : 'h:') + rows.map(r => `${r.id}:${r.val}`).join(',');
+      if (key !== this.rankKey) {
+        this.rankKey = key;
+        track.innerHTML = rows.map(r =>
+          `<li class="dock-row"><span class="dock-row-left">${r.prefix} ${this._escapeHtml(r.name)}</span>${r.val ? `<span class="rank-val">${r.val}</span>` : ''}</li>`
+        ).join('');
+      }
+    }
+
     syncTiming(snapshot) {
       const race = snapshot.race;
+      this._syncRankDock(snapshot);
       this.els.likePrompt.hidden = race.phase !== 'idle';
       this.els.lapLabel.hidden = race.phase === 'idle';
       if (race.phase !== 'idle') {

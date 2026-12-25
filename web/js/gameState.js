@@ -58,7 +58,7 @@
       const seconds = gift.boostSec;
       let effect = '';
       let boost = 0;
-      if (this.phase === 'idle' && !seconds) {
+      if (this.phase === 'idle' && gift.actionLabel) {
         participant ??= this._createParticipant(user);
         if (giftId === 'sunglasses') {
           this._handleTakeLead({ participant, found, qIdx });
@@ -76,24 +76,29 @@
           }
         }
         this._runnerList = null;
-      } else if (this.phase === 'racing' && seconds) {
-        if (!participant && this._runnerCount() < this.config.gameplay.maxRunners) {
-          participant = this._createParticipant(user);
-          const slot = this._joinNew(participant);
-          this._runnerList = null;
-          this.raceRound.join(participant, this._minRaceDistance());
-          this.raceLaneMap.set(user.id, slot.location === 'leader' ? 0 : slot.laneIdx);
+      } else {
+        // 任意礼物均可帮助场外观众加入（有空位直接上场，满员候场）。
+        if (!participant) {
+          const joined = this._ensureJoined(user, false);
+          participant = joined.participant;
+          if (joined.joined) effect = this.phase === 'racing' ? '加入竞速' : '加入跑操';
+          else if (joined.queued) effect = `候场第${joined.qIdx + 1}位`;
         }
-        const entry = this.raceRound.entries.get(user.id);
-        if (entry && entry.distanceM < this.config.race.trackMeters) {
-          boost = seconds * count;
-          this.raceRound.addGift(user.id, boost);
-          effect = '加速';
+        if (this.phase === 'racing' && seconds) {
+          const entry = this.raceRound.entries.get(user.id);
+          if (entry && entry.distanceM < this.config.race.trackMeters) {
+            const mult = gift.boostMult || this.config.race.giftMultiplier;
+            const applied = this.raceRound.addGift(user.id, seconds * count, mult, gift.boostVehicle || null);
+            if (applied) {
+              boost = seconds * count;
+              effect = gift.boostLabel ? `${gift.boostLabel}×${mult}` : `×${mult}加速`;
+            }
+          }
         }
       }
       if (participant) participant.lastActiveAt = this.idleTime;
       if (effect) {
-        this._feedback(participant, boost ? `加速+${boost}秒` : effect, giftId);
+        this._feedback(participant, boost ? `${effect}+${boost}秒` : effect, giftId);
         this.eventBus.emit('sfx', { kind: gift.sfx });
       }
       this.eventBus.emit('gift:notice', { user, giftId, count, effect, boost, phase: this.phase });
@@ -186,6 +191,10 @@
         avatarIndex: n - 1,
       })) : this.runners;
       this.phase = 'racing';
+      this.championId = null;
+      this.isNewRecord = false;
+      this.raceLeaderId = null;
+      this.leadChangeTimer = 0;
       this.raceRound = new LiveApp.RaceRound(this.config.race, runners);
       this.raceElapsed = 0;
       this.raceGraceTimer = null;
@@ -221,6 +230,28 @@
       }
       pending.sort((a, b) => b.distanceM - a.distanceM);
       this.raceFinishOrder = this.raceFinishOrder.concat(pending);
+      const winner = this.raceFinishOrder[0];
+      this.championId = winner ? winner.id : null;
+      this.isNewRecord = false;
+      if (winner?.finished && winner.timeSec !== null) {
+        if (!this.bestRaceTime || winner.timeSec < this.bestRaceTime.timeSec) {
+          this.bestRaceTime = { timeSec: winner.timeSec, nickname: winner.nickname };
+          this.isNewRecord = true;
+        }
+      }
+      // 记录本局完赛成绩到历史最快榜（每人保留个人最好成绩，取前 10 名）。
+      for (const item of this.raceFinishOrder) {
+        if (!item.finished || item.timeSec === null) continue;
+        const prev = this.raceHistory.find(h => h.id === item.id);
+        if (!prev) {
+          this.raceHistory.push({ id: item.id, nickname: item.nickname, timeSec: item.timeSec });
+        } else if (item.timeSec < prev.timeSec) {
+          prev.timeSec = item.timeSec;
+          prev.nickname = item.nickname;
+        }
+      }
+      this.raceHistory.sort((a, b) => a.timeSec - b.timeSec);
+      if (this.raceHistory.length > 5) this.raceHistory.length = 5;
       this.raceRound = null;
       this.raceGraceTimer = null;
       this.phase = 'podium';
@@ -245,7 +276,24 @@
         const alreadyFinishing = this.raceGraceTimer !== null;
         if (alreadyFinishing) dtSec = Math.min(dtSec, this.raceGraceTimer);
         this.raceElapsed += dtSec;
+        if (this.leadChangeTimer > 0) this.leadChangeTimer = Math.max(0, this.leadChangeTimer - dtSec);
         this.raceRound.tick(dtSec, baseSpeedMps);
+
+        // 实时检测第一名易主，供顶部排名条高亮反馈（起跑前 1.5 秒内忽略并列抖动）。
+        let topId = null;
+        let topDist = -1;
+        for (const entry of this.raceRound.entries.values()) {
+          if (entry.distanceM > topDist) {
+            topDist = entry.distanceM;
+            topId = entry.runner.id;
+          }
+        }
+        if (topId !== null && topId !== this.raceLeaderId) {
+          if (this.raceLeaderId !== null && this.raceElapsed > 1.5 && this.raceFinishOrder.length === 0) {
+            this.leadChangeTimer = 1.8;
+          }
+          this.raceLeaderId = topId;
+        }
 
         const finishedIds = new Set(this.raceFinishOrder.map(item => item.id));
         const newlyFinished = [];
@@ -306,13 +354,32 @@
     }
 
     _handleLike(user, count) {
-      const active = this._findRunner(user.id);
-      if (active) active.lastActiveAt = this.idleTime;
+      let active = this._findRunner(user.id);
+      let joinNotice = '';
+      if (active) {
+        active.lastActiveAt = this.idleTime;
+      } else if (this._findInQueue(user.id) < 0) {
+        const total = (this.joinLikes.get(user.id) || 0) + count;
+        if (total >= this.config.gameplay.likesToJoin) {
+          this.joinLikes.delete(user.id);
+          const res = this._ensureJoined(user, true);
+          if (res.joined) {
+            active = res.participant;
+            this._feedback(active, '点赞加入!');
+            joinNotice = `${user.nickname} 点赞满 ${this.config.gameplay.likesToJoin} 下加入${this.phase === 'racing' ? '竞速' : '跑操'}`;
+          } else if (res.queued) {
+            joinNotice = `${user.nickname} 点赞满 ${this.config.gameplay.likesToJoin} 下，排队第 ${res.qIdx + 1} 位`;
+          }
+        } else {
+          this.joinLikes.set(user.id, total);
+        }
+      }
+
       if (this.phase === 'idle') {
         const { triggerLikes, countdownSec } = this.config.race;
         this.raceLikes = Math.min(triggerLikes, this.raceLikes + count);
         if (this.raceLikes < triggerLikes) {
-          return `${user.nickname} 点赞 +${count}（开赛进度 ${this.raceLikes}/${triggerLikes}）`;
+          return joinNotice || `${user.nickname} 点赞 +${count}（开赛进度 ${this.raceLikes}/${triggerLikes}）`;
         }
         this.phase = 'countdown';
         this.phaseTimer = countdownSec;
@@ -320,13 +387,14 @@
         return `🏁 点赞满 ${triggerLikes}，竞速发令倒计时 ${countdownSec} 秒！`;
       }
       if (this.phase === 'racing' && this.raceRound) {
+        if (joinNotice) return joinNotice;
         const boosts = this.raceRound.addLikes(user.id, count);
         if (boosts > 0) {
           if (active) this._feedback(active, `点赞加速+${boosts * this.config.race.likeDurationSec}s!`);
           return `${user.nickname} 累计点赞触发加速 +${boosts * this.config.race.likeDurationSec} 秒`;
         }
       }
-      return '';
+      return joinNotice;
     }
 
     _buildRaceRankings() {
@@ -346,7 +414,9 @@
           finished: Boolean(fin),
           finishOrder: fin ? fin.order : Infinity,
           timeSec: fin ? fin.item.timeSec : null,
-          boostKind: fin ? null : entry.giftSec > 0 ? 'gift' : entry.freeSec > 0 ? 'free' : null,
+          boostKind: fin ? null : (entry.boostSec > 0 ? entry.boostKind : null),
+          boostMult: fin ? 1 : (entry.boostSec > 0 ? entry.boostMult : 1),
+          boostVehicle: fin ? null : (entry.boostSec > 0 ? entry.boostVehicle : null),
         });
       }
       list.sort((a, b) => (a.finishOrder - b.finishOrder) || (b.distanceM - a.distanceM));
@@ -400,6 +470,7 @@
       this._runnerList = null;
       this.lanes = Array.from({ length: this.config.gameplay.lanes }, () => []);
       this.queue = [];
+      this.joinLikes = new Map();
       this.idleTime = 0;
       this.lapProgressFloat = 0;
       this.phase = 'idle';
@@ -410,6 +481,12 @@
       this.raceGraceTimer = null;
       this.raceFinishOrder = [];
       this.raceLaneMap = new Map();
+      this.championId = null;
+      this.bestRaceTime = null;
+      this.raceHistory = [];
+      this.isNewRecord = false;
+      this.raceLeaderId = null;
+      this.leadChangeTimer = 0;
     }
 
     reset() {
@@ -440,6 +517,11 @@
           laneMap: this.raceLaneMap,
           rankings,
           leaderDist,
+          championId: this.championId,
+          bestRaceTime: this.bestRaceTime,
+          history: this.raceHistory,
+          isNewRecord: this.isNewRecord,
+          leadChangeTimer: this.leadChangeTimer,
         },
       };
     }
@@ -510,24 +592,54 @@
       return { location: 'queue' };
     }
 
+    _ensureJoined(user, playSfx = true) {
+      const current = this._findRunner(user.id);
+      if (current) return { participant: current, joined: false, queued: false, qIdx: -1 };
+      const existingQ = this._findInQueue(user.id);
+      if (existingQ >= 0) return { participant: this.queue[existingQ], joined: false, queued: true, qIdx: existingQ };
+      const fresh = this._createParticipant(user);
+      const slot = this._joinNew(fresh);
+      this._runnerList = null;
+      this.joinLikes.delete(user.id);
+      if (slot.location === 'queue') {
+        return { participant: fresh, joined: false, queued: true, qIdx: this.queue.length - 1 };
+      }
+      if (this.phase === 'racing' && this.raceRound) {
+        this.raceRound.join(fresh, this._minRaceDistance());
+        this.raceLaneMap.set(user.id, slot.location === 'leader' ? 0 : slot.laneIdx);
+      }
+      if (playSfx) this.eventBus.emit('sfx', { kind: 'join' });
+      return { participant: fresh, joined: true, queued: false, qIdx: -1 };
+    }
+
     _handleComment(user, content) {
+      if (content === '加入') {
+        const res = this._ensureJoined(user, true);
+        if (!res.joined && !res.queued) {
+          res.participant.lastActiveAt = this.idleTime;
+          return `${user.nickname} 已在跑道上`;
+        }
+        if (res.queued) return `${user.nickname} 正在排队第 ${res.qIdx + 1} 位`;
+        this._feedback(res.participant, this.phase === 'racing' ? '加入竞速!' : '加入跑操!');
+        return `${user.nickname} 加入${this.phase === 'racing' ? '竞速' : '跑操'}`;
+      }
       if (this.phase === 'idle') {
         const current = this._findRunner(user.id);
-        if (content === '加入') {
-          if (current) {
-            current.lastActiveAt = this.idleTime;
-            return `${user.nickname} 已在跑道上`;
-          }
-          const index = this._findInQueue(user.id);
-          if (index >= 0) return `${user.nickname} 正在排队第 ${index + 1} 位`;
-          const fresh = this._createParticipant(user);
-          const slot = this._joinNew(fresh);
-          this._runnerList = null;
-          if (slot.location === 'queue') return `${user.nickname} 排队第 ${this.queue.length} 位`;
-          this.eventBus.emit('sfx', { kind: 'join' });
-          return `${user.nickname} 加入跑操`;
-        }
         if (current) {
+          if (content === '换角色') {
+            current.avatarIndex = (current.avatarIndex + 1) % this.config.avatars.length;
+            const label = this.config.avatars[current.avatarIndex].name;
+            current.lastActiveAt = this.idleTime;
+            this._feedback(current, label);
+            return `${user.nickname} 切换为${label}`;
+          }
+          if (content === '换装扮' || content === '换服饰') {
+            current.outfitIndex = (current.outfitIndex + 1) % this.config.outfits.length;
+            const label = this.config.outfits[current.outfitIndex].name;
+            current.lastActiveAt = this.idleTime;
+            this._feedback(current, label);
+            return `${user.nickname} 切换为${label}`;
+          }
           const animal = this.config.avatars.findIndex(a => a.command === content || a.name === content);
           const outfit = this.config.outfits.findIndex(o => o.name === content);
           if (animal >= 0 || outfit >= 0 || content === '跑步') {
