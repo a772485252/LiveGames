@@ -71,6 +71,7 @@
 
     // 在演示观众填充后再挂载音频引擎，避免打开页面瞬间触发一连串入场音效
     LiveApp.sound = new LiveApp.SoundEngine(config, eventBus);
+    if (!disableSim) LiveApp.bindDemo(ui, stageEl);
 
     let lastTs = performance.now();
     let hudAccum = 0;
@@ -97,6 +98,7 @@
       hudAccum += dtSec;
       if (ui.hudDirty || hudAccum >= 0.25) {
         hudAccum = 0;
+        LiveApp.sound.updateVoice(snapshot, now);
         if (ui.hudDirty) ui.syncHUD(snapshot);
         else ui.syncTiming(snapshot);
       }

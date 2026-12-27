@@ -14,7 +14,7 @@
     },
     // 横向镜头：固定近景（领跑位 + 4 道前 7 排），切椭圆看全员
     horizontal: {
-      trackTop: 680,
+      trackTop: 624,
       trackHeight: 704,
       leaderX: 112,
       formationStartX: 242,
@@ -49,13 +49,15 @@
       countdownSec: 3,
       trackMeters: 800,
       baseSpeedMps: 6,
-      botSpeedScale: 0.8,
+      rowPenaltyM: 0.4,
+      maxStartGapM: 6,
       finishGraceSec: 3,
       podiumSec: 8,
-      likesPerBoost: 50,
+      likesPerBoost: 10,
+      likeGapSec: 3,
       cheerCooldownSec: 5,
       cheerDurationSec: 1,
-      likeDurationSec: 2,
+      likeDurationSec: 1,
       freeMultiplier: 1.25,
       giftMultiplier: 1.5,
     },
@@ -73,11 +75,56 @@
     // 音频配置：默认使用内置 Web Audio 治愈卡通音效；urls 填入已授权音频路径即可无缝替换
     audio: {
       enabledByDefault: true,
-      bgmEnabledByDefault: false,
+      bgmEnabledByDefault: true,
+      voiceEnabledByDefault: true,
+      voiceIntervalSec: [25, 35],
+      giftGuideIntervalSec: [90, 120],
+      voices: {
+        welcome: 'assets/audio/voice/welcome.mp3', // 欢迎来到爪爪运动会！今天，你想变成哪只小动物呀？
+        first: 'assets/audio/voice/first.mp3', // 谁来当领队呀？第一个加入的小伙伴，可以跑在最前面哦！
+        join: 'assets/audio/voice/join.mp3', // 快来快来！发弹幕，加入，跟小动物们一起跑呀！
+        invite: 'assets/audio/voice/invite.mp3', // 一个人跑多没意思呀，发弹幕，加入，一起热闹热闹！
+        likeJoin: 'assets/audio/voice/likeJoin.mp3', // 连续点赞，也能加入我们的跑操队伍哦！
+        role: 'assets/audio/voice/role.mp3', // 想换个小动物吗？发弹幕，换角色，试试看！
+        animal: 'assets/audio/voice/animal.mp3', // 喜欢小兔还是小猫呀？直接打出它的名字就可以啦！
+        outfit: 'assets/audio/voice/outfit.mp3', // 给自己换个造型吧！发弹幕，换装扮，看看哪款最可爱！
+        find: 'assets/audio/voice/find.mp3', // 找不到自己啦？发弹幕，找我，让你的小动物亮起来！
+        jump: 'assets/audio/voice/jump.mp3', // 想蹦跶一下吗？发弹幕，跳，让我看看谁跳得高！
+        walk: 'assets/audio/voice/walk.mp3', // 想下来跑两步？发弹幕，跑步，就能下车啦！
+        meter: 'assets/audio/voice/meter.mp3', // 看到下面的进度条了吗？攒满了，咱们就开赛！
+        likeRace: 'assets/audio/voice/likeRace.mp3', // 伸出你的小手，一起点点赞，准备比赛啦！
+        almost: 'assets/audio/voice/almost.mp3', // 就差一点点啦！大家准备好比赛了吗？
+        waiting: 'assets/audio/voice/waiting.mp3', // 赞已经攒够啦！谁来打头阵呀？发弹幕，加入，马上开赛！
+        full: 'assets/audio/voice/full.mp3', // 跑道满员啦！发弹幕，加入，可以先排队等候哦！
+        vehicles: 'assets/audio/voice/vehicles.mp3', // 黄色仙女棒可以骑自行车，蓝色仙女棒可以玩滑板哦！
+        leader: 'assets/audio/voice/leader.mp3', // 跑在最前面的就是领队啦！能力药丸可以让你来带队哦！
+        ready: 'assets/audio/voice/ready.mp3', // 各就各位，预备！
+        go: 'assets/audio/voice/go.mp3', // 开跑啦！
+        boost: 'assets/audio/voice/boost.mp3', // 发弹幕，加油，就能给自己的小动物加速哦！
+        likes: 'assets/audio/voice/likes.mp3', // 连续点赞，就能让你的小动物跑得更快！
+        chase: 'assets/audio/voice/chase.mp3', // 想超过前面的小伙伴吗？快试试连续点赞吧！
+        cheer: 'assets/audio/voice/cheer.mp3', // 跟上节奏！发弹幕，加油，再冲一把！
+        rank: 'assets/audio/voice/rank.mp3', // 跑到哪儿啦？发弹幕，找我，看看自己排第几！
+        late: 'assets/audio/voice/late.mp3', // 现在加入还来得及！发弹幕，加入，一起追上去吧！
+        lap: 'assets/audio/voice/lap.mp3', // 第一圈跑完啦！还有最后一圈！
+        hold: 'assets/audio/voice/hold.mp3', // 还剩两百米，大家坚持住！
+        sprint: 'assets/audio/voice/sprint.mp3', // 最后一百米，全力冲刺！
+        close: 'assets/audio/voice/close.mp3', // 快到啦！冲呀！
+        wand: 'assets/audio/voice/wand.mp3', // 比赛的时候，各种颜色的仙女棒都能加速哦！
+        ride: 'assets/audio/voice/ride.mp3', // 滑板冲刺，自行车冲刺，冲呀！
+        applause: 'assets/audio/voice/applause.mp3', // 掌声送给获奖的小伙伴们！
+        encourage: 'assets/audio/voice/encourage.mp3', // 不管第几名，坚持跑下来的你们都很棒！
+        next: 'assets/audio/voice/next.mp3', // 新的一轮开始啦，快来操场集合吧！
+        thanks: 'assets/audio/voice/thanks.mp3', // 收到啦，谢谢你的礼物！
+        crowd: 'assets/audio/voice/crowd.mp3', // 谢谢大家的礼物，都收到啦！
+        combo: 'assets/audio/voice/combo.mp3', // 哇，谢谢你的连续支持！
+        winner: 'assets/audio/voice/winner.mp3', // 冠军诞生啦！恭喜恭喜！
+        record: 'assets/audio/voice/record.mp3', // 新的最快纪录诞生啦！太棒了！
+      },
       masterVolume: 0.45,
       throttleMs: 120,
       urls: {
-        bgm: '',
+        bgm: 'assets/audio/run.ogg',
         whistle: '',
         join: '',
         find: '',
@@ -92,11 +139,10 @@
         id: 'heart',
         sfx: 'join',
         name: '仙女棒',
+        actionLabel: '插队前进1位',
         boostSec: 2,
         boostMult: 1.5,
-        icon: '🪄',
-        iconUrl: '',
-        wandColor: '#ff8daa',
+        iconUrl: 'assets/gifts/wand.png',
       },
       rose: {
         id: 'rose',
@@ -104,9 +150,7 @@
         name: '紫色仙女棒',
         boostSec: 2,
         boostMult: 1.5,
-        icon: '🟣',
-        iconUrl: '',
-        wandColor: '#b68aff',
+        iconUrl: 'assets/gifts/wand-purple.png',
       },
       lollipop: {
         id: 'lollipop',
@@ -114,9 +158,7 @@
         name: '绿色仙女棒',
         boostSec: 2,
         boostMult: 1.5,
-        icon: '🟢',
-        iconUrl: '',
-        wandColor: '#79d876',
+        iconUrl: 'assets/gifts/wand-green.png',
       },
       firework: {
         id: 'firework',
@@ -126,9 +168,7 @@
         vehicle: 'skate',
         boostSec: 2,
         boostMult: 1.5,
-        icon: '🔵',
-        iconUrl: '',
-        wandColor: '#68baff',
+        iconUrl: 'assets/gifts/wand-blue.png',
       },
       pinwheel: {
         id: 'pinwheel',
@@ -138,32 +178,34 @@
         vehicle: 'bike',
         boostSec: 2,
         boostMult: 1.5,
-        icon: '🟡',
-        iconUrl: '',
-        wandColor: '#ffd34e',
+        iconUrl: 'assets/gifts/wand-yellow.png',
       },
       sunglasses: {
         id: 'sunglasses',
         sfx: 'leader',
         name: '能力药丸',
         actionLabel: '抢领跑',
-        boostSec: 3,
-        boostMult: 1.75,
-        boostVehicle: 'skate',
-        boostLabel: '滑板',
-        icon: '💊',
-        iconUrl: '',
+        iconUrl: 'assets/gifts/pill.png',
       },
       mirror: {
         id: 'mirror',
         sfx: 'transform',
         name: '魔法镜',
         boostSec: 3,
+        boostMult: 1.75,
+        boostVehicle: 'skate',
+        boostLabel: '滑板',
+        iconUrl: 'assets/gifts/mirror.png',
+      },
+      love: {
+        id: 'love',
+        sfx: 'transform',
+        name: '爱的爆炸',
+        boostSec: 10,
         boostMult: 2.2,
         boostVehicle: 'bike',
         boostLabel: '自行车',
-        icon: '✨',
-        iconUrl: '',
+        iconUrl: 'assets/gifts/love.png',
       },
     },
     vehicles: [

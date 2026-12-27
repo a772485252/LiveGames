@@ -20,10 +20,12 @@ $html = [regex]::Replace($html, '<script\s+src="([^"]+)"></script>', {
   param($m)
   $jsPath = Join-Path $webDir $m.Groups[1].Value
   $js = [System.IO.File]::ReadAllText($jsPath, $utf8)
-  $js = [regex]::Replace($js, 'assets/(sprites|gifts)/[a-zA-Z0-9_-]+\.(png|webp)', {
+  $js = [regex]::Replace($js, 'assets/(sprites|gifts|audio)(?:/voice)?/[a-zA-Z0-9_-]+\.(png|webp|ogg|mp3)', {
     param($asset)
     $bytes = [System.IO.File]::ReadAllBytes((Join-Path $webDir $asset.Value))
-    'data:image/' + $asset.Groups[2].Value + ';base64,' + [Convert]::ToBase64String($bytes)
+    $type = if ($asset.Groups[1].Value -eq 'audio') { 'audio' } else { 'image' }
+    $format = if ($asset.Groups[2].Value -eq 'mp3') { 'mpeg' } else { $asset.Groups[2].Value }
+    'data:' + $type + '/' + $format + ';base64,' + [Convert]::ToBase64String($bytes)
   })
   $js = $js -replace '</script>', '<\/script>'
   "<script>`n$js`n</script>"

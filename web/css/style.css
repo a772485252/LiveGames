@@ -72,7 +72,7 @@ body {
 
 /* 舞台内尺寸随 9:16 画面缩放，避免手机上的信息卡侵入跑道 */
 .hud-top,
-.team-strip {
+.hud-bottom {
   position: absolute;
   left: 5%;
   right: 5%;
@@ -94,6 +94,7 @@ body {
 }
 
 .status-card,
+.progress-row,
 .gift-legend,
 .team-strip {
   background: var(--card-cream);
@@ -132,10 +133,27 @@ body {
   color: #397530;
 }
 
-.progress-row {
-  font-size: 3.6cqw;
+.hud-bottom {
+  bottom: 14%;
+  display: grid;
+  grid-template-columns: 1fr 28cqw;
+  align-items: end;
+  gap: 1cqw 1.5cqw;
+}
+
+.hud-bottom .progress-row {
+  grid-column: 1 / -1;
+  font-size: 3.3cqw;
+  padding: 0.7cqw 2cqw 0.7cqw 0.9cqw;
+  gap: 2cqw;
+}
+
+.status-card .progress-row {
   margin-top: 1.2cqw;
   gap: 2cqw;
+  font-size: 3.6cqw;
+  border: none;
+  box-shadow: none;
 }
 
 .lap-pill,
@@ -151,7 +169,14 @@ body {
   color: #a33818;
 }
 
-#likePrompt,
+#likePrompt {
+  padding: 0.4cqw 1.6cqw;
+  background: #ffdf85;
+  border-radius: 999px;
+  color: #643114;
+  font-weight: 900;
+}
+
 #likePrompt:not([hidden]) ~ .progress-pct {
   color: #a33818;
   font-weight: 800;
@@ -207,12 +232,12 @@ body {
 }
 
 .dock-rank {
-  position: absolute;
-  bottom: 14%;
-  right: 4%;
-  width: 28%;
-  pointer-events: none;
-  z-index: 2;
+  grid-column: 2;
+  padding-block: 0.7cqw;
+}
+
+.dock-rank .rank-track {
+  gap: 0.2cqw;
 }
 
 .dock-rank.lead-change {
@@ -331,8 +356,6 @@ body {
 
 .team-strip {
   opacity: var(--team-opacity, 1);
-  bottom: 14%;
-  right: 34%;
   align-items: center;
   display: grid;
   grid-template-columns: 40% 1fr;
@@ -472,6 +495,44 @@ body {
   border-color: var(--accent-green);
 }
 
+.audio-switches {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 2px;
+  margin-bottom: 8px;
+}
+
+.audio-switches label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.audio-switches input {
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 12px;
+  background: #c6bfb4;
+  cursor: pointer;
+}
+
+.audio-switches input::before {
+  content: "";
+  display: block;
+  margin: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.audio-switches input:checked { background: #549c42; }
+.audio-switches input:checked::before { transform: translateX(14px); }
+
 .gift-btn-grid,
 .quick-btn-grid {
   display: grid;
@@ -514,7 +575,8 @@ body {
 }
 
 .btn-gift .gift-emoji {
-  font-size: 20px;
+  width: 28px;
+  height: 28px;
 }
 
 .btn-gift .gift-desc {
@@ -597,8 +659,18 @@ body {
   box-shadow: var(--shadow-warm);
 }
 
+.app-shell.recording .floating-restore,
 .floating-restore.hidden {
   display: none;
+}
+
+.app-shell.recording .stage {
+  border-radius: 0;
+}
+
+#recordStatus {
+  margin: 6px 0 0;
+  font-size: 12px;
 }
 
 @media (max-width: 860px) {

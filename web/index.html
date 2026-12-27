@@ -20,14 +20,6 @@
               <div class="activity-title">爪爪运动会</div>
               <div class="runner-count"><span id="runnerCount">0/60</span>人同跑</div>
             </div>
-            <div class="progress-row">
-              <span id="lapLabel" class="lap-pill" hidden></span>
-              <span id="likePrompt"></span>
-              <div class="progress-track">
-                <div id="progressFill" class="progress-fill" style="width: 0%"></div>
-              </div>
-              <span id="progressPct" class="progress-pct"></span>
-            </div>
           </div>
 
           <!-- 顶部并排两张玩法卡：位于跑道上方草地区，不挡角色 -->
@@ -46,27 +38,38 @@
           <div id="giftNotice" role="status" hidden></div>
         </section>
 
-        <!-- 横向跑道左下方的领队和排队名单 -->
-        <aside class="team-strip">
-          <div class="leader-box">
-            <span class="leader-tag">领队</span>
-            <div id="leaderAvatar" class="leader-avatar">★</div>
-            <div id="leaderName" class="leader-name">虚位以待</div>
+        <section class="hud-bottom">
+          <div class="progress-row">
+            <span id="lapLabel" class="lap-pill" hidden></span>
+            <span id="likePrompt"></span>
+            <div class="progress-track">
+              <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <span id="progressPct" class="progress-pct"></span>
           </div>
 
-          <div class="queue-box">
-            <div id="queueHeader"></div>
-            <ul id="queueList" class="queue-list"></ul>
-          </div>
-        </aside>
+          <!-- 横向跑道左下方的领队和排队名单 -->
+          <aside class="team-strip">
+            <div class="leader-box">
+              <span class="leader-tag">领队</span>
+              <div id="leaderAvatar" class="leader-avatar">★</div>
+              <div id="leaderName" class="leader-name">虚位以待</div>
+            </div>
 
-        <!-- 右下角榜单卡片：休闲显示历史排行，竞速自动切为实时排行 -->
-        <aside class="dock-card dock-rank" id="dockRank">
-          <div class="dock-title" id="rankTitle">🏆 历史排行</div>
-          <div class="rank-viewport">
-            <ul class="rank-track" id="rankTrack"></ul>
-          </div>
-        </aside>
+            <div class="queue-box">
+              <div id="queueHeader"></div>
+              <ul id="queueList" class="queue-list"></ul>
+            </div>
+          </aside>
+
+          <!-- 右下角榜单卡片：休闲显示历史排行，竞速自动切为实时排行 -->
+          <aside class="dock-card dock-rank" id="dockRank">
+            <div class="dock-title" id="rankTitle">🏆 历史排行</div>
+            <div class="rank-viewport">
+              <ul class="rank-track" id="rankTrack"></ul>
+            </div>
+          </aside>
+        </section>
       </div>
     </main>
 
@@ -99,9 +102,13 @@
           <input id="simCommand" aria-label="弹幕指令" value="加入" maxlength="20" />
           <button class="btn btn-soft" type="submit">发送弹幕</button>
         </form>
+        <div class="audio-switches" role="group" aria-label="声音设置">
+          <label>音效<input type="checkbox" role="switch" id="btnToggleSfx"></label>
+          <label>音乐<input type="checkbox" role="switch" id="btnToggleBgm"></label>
+          <label>语音<input type="checkbox" role="switch" id="btnVoice"></label>
+        </div>
+        <button id="bgmNotice" type="button" class="btn btn-soft" hidden></button>
         <div class="quick-btn-grid">
-          <button id="btnToggleSfx" class="btn btn-soft">🔊 音效：开</button>
-          <button id="btnToggleBgm" class="btn btn-soft">🥁 跑操节拍：关</button>
           <button id="btnCmdFindMe" class="btn btn-soft">发「找我」点亮自己</button>
           <button id="btnCmdJump" class="btn btn-soft">发「跳一下」起跳</button>
           <button id="btnCmdCheer" class="btn btn-soft">发「加油」助威</button>
@@ -118,6 +125,15 @@
           <button id="btnReset" class="btn btn-danger">重置全场</button>
           <button id="btnCamera" class="btn btn-soft btn-wide" title="快捷键 V">切换镜头</button>
         </div>
+      </div>
+
+      <div class="sim-section">
+        <div class="sim-label">演示与录制</div>
+        <div class="quick-btn-grid">
+          <button id="btnDemo" class="btn btn-soft">▶ 自动演示</button>
+          <button id="btnRecord" class="btn btn-danger">● 开始录制</button>
+        </div>
+        <p id="recordStatus" class="sim-label" role="status">选当前标签页并分享音频，仅录制舞台</p>
       </div>
 
       <div class="sim-section sim-log-wrap">
@@ -142,6 +158,7 @@
   <script src="js/horizontalRenderer.js"></script>
   <script src="js/ovalRenderer.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/demo.js"></script>
   <script src="js/wsAdapter.js"></script>
   <script src="js/main.js"></script>
 </body>

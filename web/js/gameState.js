@@ -34,7 +34,7 @@
         if (!Number.isSafeInteger(count) || count < 1) return;
         this.advanceClock();
         const logText = this._handleLike(user, count);
-        if (logText) this._notifyChange(logText);
+        if (logText) this._finishInteraction(logText);
         return;
       }
 
@@ -44,7 +44,7 @@
         if (!content) return;
         this.advanceClock();
         const logText = this._handleComment(user, content);
-        if (logText) this._notifyChange(logText);
+        if (logText) this._finishInteraction(logText);
         return;
       }
 
@@ -56,14 +56,35 @@
       this.advanceClock();
       const gift = this.config.gifts[giftId];
       const found = this._findRunnerPos(user.id);
-      const qIdx = found ? -1 : this._findInQueue(user.id);
+      const qIdx = found && this.phase !== 'podium' ? -1 : this._findInQueue(user.id);
       let participant = found?.runner ?? this.queue[qIdx];
       const seconds = gift.boostSec;
       let effect = '';
       let boost = 0;
-      if (this.phase === 'idle' && gift.actionLabel) {
+      if (this.phase === 'countdown' || this.phase === 'podium') {
+        // 颁奖时本场参赛者也可登记下一轮，重复送礼保留原队位。
+        const countdown = this.phase === 'countdown';
+        if (!countdown || !found) {
+          const position = qIdx >= 0 ? qIdx : this.queue.push(this._createParticipant(user)) - 1;
+          effect = countdown && this._runnerCount() + position < this.config.gameplay.maxRunners
+            ? '发令后参赛' : '下轮跑操候场';
+        }
+      } else if (this.phase === 'idle' && gift.actionLabel) {
         participant ??= this._createParticipant(user);
-        if (giftId === 'sunglasses') {
+        if (giftId === 'heart') {
+          if (!found) this._joinWithPriority(participant, qIdx);
+          const slot = found || this._findRunnerPos(user.id);
+          const steps = Math.min(count, Math.max(0, slot.pos));
+          if (steps) {
+            const lane = this.lanes[slot.laneIdx];
+            for (let pos = slot.pos; pos > slot.pos - steps; pos--) {
+              [lane[pos - 1], lane[pos]] = [lane[pos], lane[pos - 1]];
+            }
+            effect = '前进' + steps + '位！';
+          } else {
+            effect = slot.isLeader ? '已是领队' : '已在第一排';
+          }
+        } else if (giftId === 'sunglasses') {
           this._handleTakeLead({ participant, found, qIdx });
           if (found?.isLeader) participant.jumpTimer = 0.75;
           effect = found?.isLeader ? '连任领队！' : '成为新领队';
@@ -87,27 +108,40 @@
           const joined = this._ensureJoined(user, false);
           participant = joined.participant;
           if (joined.joined) effect = this.phase === 'racing' ? '加入竞速' : '加入跑操';
-          else if (joined.queued) effect = `候场第${joined.qIdx + 1}位`;
+          else if (joined.queued) effect = '感谢支持，已候场等下轮跑操';
         }
         if (this.phase === 'racing' && seconds) {
           const entry = this.raceRound.entries.get(user.id);
           if (entry && entry.distanceM < this.config.race.trackMeters) {
             const mult = gift.boostMult || this.config.race.giftMultiplier;
+            const deferred = entry.boosts[0]?.mult > mult;
             const applied = this.raceRound.addGift(user.id, seconds * count, mult, gift.boostVehicle || null);
             if (applied) {
               boost = seconds * count;
               effect = gift.boostLabel ? `${gift.boostLabel}×${mult}` : `×${mult}加速`;
+              if (deferred) effect = '待生效 ' + effect;
             }
           }
         }
       }
-      if (participant) participant.lastActiveAt = this.idleTime;
-      if (effect) {
+      if (participant && this.phase === 'idle') participant.lastActiveAt = this.idleTime;
+      if (effect && (this.phase === 'idle' || this.phase === 'racing')) {
         this._feedback(participant, boost ? `${effect}+${boost}秒` : effect, giftId);
-        this.eventBus.emit('sfx', { kind: gift.sfx });
+        this.eventBus.emit('sfx', { kind: boost ? 'boost' : gift.sfx });
       }
       this.eventBus.emit('gift:notice', { user, giftId, count, effect, boost, phase: this.phase });
-      this._notifyChange(`${user.nickname} 送出${gift.name}×${count} · ${effect || '感谢支持'}${boost ? '+' + boost + '秒' : ''}`);
+      this._finishInteraction(`${user.nickname} 送出${gift.name}×${count} · ${effect || '感谢支持'}${boost ? '+' + boost + '秒' : ''}`);
+    }
+
+    _finishInteraction(logText) {
+      const { triggerLikes, countdownSec } = this.config.race;
+      if (this.phase === 'idle' && this.raceLikes >= triggerLikes && this._runnerCount() > 0) {
+        this.phase = 'countdown';
+        this.phaseTimer = countdownSec;
+        this.eventBus.emit('sfx', { kind: 'whistle', variant: 'sprint' });
+        logText += ` · 🏁 ${countdownSec} 秒后开赛！`;
+      }
+      this._notifyChange(logText);
     }
 
     _notifyChange(logText) {
@@ -164,6 +198,13 @@
 
     tick(dtSec) {
       if (this.phase !== 'idle') {
+        // 快进时限制单步跨度，首位越线后仍能精确截到结算时刻。
+        const step = this.config.race.finishGraceSec;
+        while (this.phase === 'racing' && step > 0 && dtSec > step) {
+          this._tickRacePhase(step);
+          if (this.phase !== 'racing') return;
+          dtSec -= step;
+        }
         this._tickRacePhase(dtSec);
         return;
       }
@@ -189,15 +230,10 @@
     }
 
     _startRace() {
-      // 只在发令时补位。机器人仅属于本局，数字 ID 与观众的字符串 ID 隔离，约 0.8x 陪跑速度。
-      const empty = this.runners.length === 0;
-      const botBase = this.config.race.botSpeedScale || 0.8;
-      const runners = empty ? [1, 2].map(n => ({
-        ...this._createParticipant({ id: -n, nickname: `机器人${n}号`, level: 1 }),
-        avatarIndex: n - 1,
-        isBot: true,
-        speedScale: botBase + (n - 1) * 0.02,
-      })) : this.runners;
+      const places = this.config.gameplay.maxRunners - this._runnerCount();
+      for (const runner of this.queue.splice(0, places)) this._joinNew(runner);
+      this._runnerList = null;
+      const runners = this.runners;
       this.phase = 'racing';
       this.championId = null;
       this.isNewRecord = false;
@@ -208,15 +244,16 @@
       this.raceGraceTimer = null;
       this.raceFinishOrder = [];
       this.raceLaneMap = new Map();
-      if (empty) runners.forEach((r, i) => this.raceLaneMap.set(r.id, i + 1));
-      if (this.leader) this.raceLaneMap.set(this.leader.id, 0);
-      for (let i = 0; i < this.lanes.length; i++) {
-        for (const r of this.lanes[i]) this.raceLaneMap.set(r.id, i);
-      }
+      if (this.leader) this.raceLaneMap.set(this.leader.id, (this.lanes.length - 1) / 2);
+      const { rowPenaltyM, maxStartGapM } = this.config.race;
+      this.lanes.forEach((lane, i) => lane.forEach((runner, row) => {
+        this.raceLaneMap.set(runner.id, i);
+        const entry = this.raceRound.entries.get(runner.id);
+        entry.startRow = row + 1;
+        entry.distanceM = -Math.min(maxStartGapM, entry.startRow * rowPenaltyM);
+      }));
       this.eventBus.emit('sfx', { kind: 'whistle', variant: 'round' });
-      this._notifyChange(!empty
-        ? `⚡ ${runners.length} 人竞速开跑！发「加油」或点赞、送礼加速冲线！`
-        : '🏁 两名机器人开跑，发「加入」、点赞或送礼加入竞速！');
+      this._notifyChange(`⚡ ${runners.length} 人竞速开跑！发「加油」或点赞、送礼加速冲线！`);
     }
 
     _finishRace() {
@@ -231,7 +268,6 @@
             nickname: r.nickname,
             avatarIndex: r.avatarIndex,
             outfitIndex: r.outfitIndex,
-            isBot: Boolean(r.isBot),
             distanceM: entry.distanceM,
             finished: false,
             timeSec: null,
@@ -241,17 +277,17 @@
       pending.sort((a, b) => b.distanceM - a.distanceM);
       this.raceFinishOrder = this.raceFinishOrder.concat(pending);
       const winner = this.raceFinishOrder[0];
-      this.championId = winner && !winner.isBot ? winner.id : null;
+      this.championId = winner?.id ?? null;
       this.isNewRecord = false;
-      if (winner && !winner.isBot && winner.finished && winner.timeSec !== null) {
+      if (winner?.finished && winner.timeSec !== null) {
         if (!this.bestRaceTime || winner.timeSec < this.bestRaceTime.timeSec) {
           this.bestRaceTime = { timeSec: winner.timeSec, nickname: winner.nickname };
           this.isNewRecord = true;
         }
       }
-      // 记录本局完赛成绩到历史最快榜（不含机器人，每人保留个人最好成绩，取前 5 名）。
+      // 记录本局完赛成绩到历史最快榜（每人保留个人最好成绩，取前 5 名）。
       for (const item of this.raceFinishOrder) {
-        if (item.isBot || !item.finished || item.timeSec === null) continue;
+        if (!item.finished || item.timeSec === null) continue;
         const prev = this.raceHistory.find(h => h.id === item.id);
         if (!prev) {
           this.raceHistory.push({ id: item.id, nickname: item.nickname, timeSec: item.timeSec });
@@ -285,9 +321,10 @@
         const { trackMeters, baseSpeedMps, finishGraceSec } = this.config.race;
         const alreadyFinishing = this.raceGraceTimer !== null;
         if (alreadyFinishing) dtSec = Math.min(dtSec, this.raceGraceTimer);
+        const startSec = this.raceElapsed;
+        const finishes = this.raceRound.tick(dtSec, baseSpeedMps);
         this.raceElapsed += dtSec;
         if (this.leadChangeTimer > 0) this.leadChangeTimer = Math.max(0, this.leadChangeTimer - dtSec);
-        this.raceRound.tick(dtSec, baseSpeedMps);
 
         // 实时检测第一名易主，供顶部排名条高亮反馈（起跑前 1.5 秒内忽略并列抖动）。
         let topId = null;
@@ -305,31 +342,23 @@
           this.raceLeaderId = topId;
         }
 
-        const finishedIds = new Set(this.raceFinishOrder.map(item => item.id));
-        const newlyFinished = [];
-        for (const entry of this.raceRound.entries.values()) {
-          const r = entry.runner;
-          if (finishedIds.has(r.id) || entry.distanceM < trackMeters) continue;
-          newlyFinished.push({ r, distanceM: entry.distanceM });
-        }
-        newlyFinished.sort((a, b) => b.distanceM - a.distanceM);
-        for (const { r } of newlyFinished) {
+        for (const { r, offset } of finishes) {
+          const timeSec = startSec + offset;
           const rank = this.raceFinishOrder.length + 1;
           this.raceFinishOrder.push({
             id: r.id,
             nickname: r.nickname,
             avatarIndex: r.avatarIndex,
             outfitIndex: r.outfitIndex,
-            isBot: Boolean(r.isBot),
             distanceM: trackMeters,
             finished: true,
-            timeSec: this.raceElapsed,
+            timeSec,
           });
           if (rank === 1) {
-            this.raceGraceTimer = finishGraceSec;
+            this.raceGraceTimer = Math.max(0, offset + finishGraceSec - dtSec);
             this._feedback(r, '第1名冲线!');
-            this.eventBus.emit('sfx', { kind: 'leader' });
-            this._notifyChange(`🥇 ${r.nickname} 率先冲线（${this.raceElapsed.toFixed(1)}s），${finishGraceSec} 秒后结算！`);
+            this.eventBus.emit('sfx', { kind: 'finish' });
+            this._notifyChange(`🥇 ${r.nickname} 率先冲线（${timeSec.toFixed(1)}s），${finishGraceSec} 秒后结算！`);
           }
         }
 
@@ -339,26 +368,30 @@
         }
         if (alreadyFinishing) {
           this.raceGraceTimer = Math.max(0, this.raceGraceTimer - dtSec);
-          if (this.raceGraceTimer === 0) this._finishRace();
         }
+        if (this.raceGraceTimer === 0) this._finishRace();
         return;
       }
 
       if (this.phase === 'podium') {
         this.phaseTimer = Math.max(0, this.phaseTimer - dtSec);
         if (this.phaseTimer === 0) {
-          // 竞赛颁奖结束后全部清退，保留本场历史最快榜与上局冠军标记，开启新一轮跑操。
+          // 参赛者离场，候场者按原顺序进入下一轮休闲跑操。
           this.leader = null;
           this._runnerList = null;
           this.lanes = Array.from({ length: this.config.gameplay.lanes }, () => []);
-          this.queue = [];
           this.joinLikes = new Map();
           this.idleTime = 0;
           this.phase = 'idle';
+          this.queue = this.queue.map(user => this._createParticipant(user));
+          const waiting = this.queue.splice(0, this.config.gameplay.maxRunners);
+          for (const runner of waiting) this._joinNew(runner);
           this.raceLikes = 0;
           this.raceFinishOrder = [];
           this.raceLaneMap = new Map();
-          this._notifyChange('🐾 颁奖结束，清场开启新一轮跑操！发「加入」或点赞上场！');
+          this._notifyChange(waiting.length
+            ? `🐾 新一轮跑操开始，${waiting.length} 名候场观众上场！`
+            : '🐾 新一轮跑操开始，发「加入」或点赞上场！');
         }
       }
     }
@@ -373,6 +406,7 @@
     }
 
     _handleLike(user, count) {
+      if (this.phase !== 'idle' && this.phase !== 'racing') return;
       let active = this._findRunner(user.id);
       let joinNotice = '';
       if (active) {
@@ -395,22 +429,16 @@
       }
 
       if (this.phase === 'idle') {
-        const { triggerLikes, countdownSec } = this.config.race;
+        const { triggerLikes } = this.config.race;
         this.raceLikes = Math.min(triggerLikes, this.raceLikes + count);
-        if (this.raceLikes < triggerLikes) {
-          return joinNotice || `${user.nickname} 点赞 +${count}（开赛进度 ${this.raceLikes}/${triggerLikes}）`;
-        }
-        this.phase = 'countdown';
-        this.phaseTimer = countdownSec;
-        this.eventBus.emit('sfx', { kind: 'whistle', variant: 'sprint' });
-        return `🏁 点赞满 ${triggerLikes}，竞速发令倒计时 ${countdownSec} 秒！`;
+        return joinNotice || `${user.nickname} 点赞 +${count}（开赛进度 ${this.raceLikes}/${triggerLikes}）`;
       }
       if (this.phase === 'racing' && this.raceRound) {
         if (joinNotice) return joinNotice;
-        const boosts = this.raceRound.addLikes(user.id, count);
+        const boosts = this.raceRound.addLikes(user.id, count, this.raceElapsed);
         if (boosts > 0) {
           if (active) this._feedback(active, `点赞加速+${boosts * this.config.race.likeDurationSec}s!`);
-          return `${user.nickname} 累计点赞触发加速 +${boosts * this.config.race.likeDurationSec} 秒`;
+          return `${user.nickname} 连续点赞触发加速 +${boosts * this.config.race.likeDurationSec} 秒`;
         }
       }
       return joinNotice;
@@ -424,18 +452,20 @@
       for (const entry of this.raceRound.entries.values()) {
         const r = entry.runner;
         const fin = finishedMap.get(r.id);
+        const boost = fin ? null : entry.boosts[0];
         list.push({
           runner: r,
           id: r.id,
           nickname: r.nickname,
           avatarIndex: r.avatarIndex,
+          startRow: entry.startRow,
           distanceM: fin ? this.config.race.trackMeters : entry.distanceM,
           finished: Boolean(fin),
           finishOrder: fin ? fin.order : Infinity,
           timeSec: fin ? fin.item.timeSec : null,
-          boostKind: fin ? null : (entry.boostSec > 0 ? entry.boostKind : null),
-          boostMult: fin ? 1 : (entry.boostSec > 0 ? entry.boostMult : 1),
-          boostVehicle: fin ? null : (entry.boostSec > 0 ? entry.boostVehicle : null),
+          boostKind: boost?.kind ?? null,
+          boostMult: boost?.mult ?? 1,
+          boostVehicle: boost?.vehicle ?? null,
         });
       }
       list.sort((a, b) => (a.finishOrder - b.finishOrder) || (b.distanceM - a.distanceM));
@@ -643,7 +673,8 @@
       }
       if (this.phase === 'racing' && this.raceRound) {
         this.raceRound.join(fresh, this._minRaceDistance());
-        this.raceLaneMap.set(user.id, slot.location === 'leader' ? 0 : slot.laneIdx);
+        this.raceLaneMap.set(user.id, slot.laneIdx);
+        this.raceRound.entries.get(user.id).startRow = this.lanes[slot.laneIdx].length;
       }
       if (playSfx) this.eventBus.emit('sfx', { kind: 'join' });
       return { participant: fresh, joined: true, queued: false, qIdx: -1 };
@@ -651,6 +682,7 @@
 
     _handleComment(user, content) {
       if (content === '加入') {
+        if (this.phase !== 'idle' && this.phase !== 'racing') return '发令和颁奖期间暂停弹幕入场';
         const res = this._ensureJoined(user, true);
         if (!res.joined && !res.queued) {
           res.participant.lastActiveAt = this.idleTime;

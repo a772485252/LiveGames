@@ -50,16 +50,25 @@
       const finishScreenX = near.formationStartX;
       const finishScreenY = near.trackTop + near.trackHeight / 2;
 
+      const startPullIn = ease(race.leaderDist / lapM / 0.06);
+      let startZoom = 0.9;
+      let startY = topCenterY;
+      if (startPullIn < 1) {
+        const rows = Math.max(...snapshot.lanes.map(lane => lane.length));
+        const depth = LiveApp.Painter.raceRowOffset(rows, world.raceGap);
+        startZoom = Math.max(0.74, Math.min(0.9, 900 / Math.max(1, depth)));
+        startY += Math.min(420, depth * startZoom / 2);
+      }
       if (race.phase === 'countdown') {
         const startPt = world._trackPoint(0, midLane);
-        const t = ease((1 - race.phaseTimer / config.race.countdownSec - 0.35) / 0.65);
+        const t = ease(1 - race.phaseTimer / config.race.countdownSec);
         return {
-          x: mix(cfg.cx, startPt.x, t * 0.85),
-          y: mix(cfg.cy, startPt.y, t * 0.85),
-          zoom: mix(wideZoom, 0.78, t),
+          x: startPt.x,
+          y: startPt.y,
+          zoom: startZoom * mix(0.92, 1, t),
           angle: 0,
           sx: topCenterX,
-          sy: topCenterY,
+          sy: startY,
           finishT: 0,
           followRate: 3.5,
         };
@@ -90,9 +99,8 @@
         // 弯道处平滑拉远看清更多场地与追赶态势，直道拉近跟拍大部队。
         const lapFrac = focusLap - Math.floor(focusLap);
         const turnFactor = Math.pow(Math.abs(Math.sin(lapFrac * Math.PI * 2)), 1.6);
-        const startPullIn = ease(leaderLap / 0.06);
         const cruiseZoom = mix(closeZoom, turnZoom, turnFactor);
-        const topDownZoom = mix(0.78, cruiseZoom, startPullIn);
+        const topDownZoom = mix(startZoom, cruiseZoom, startPullIn);
 
         // 弯道拉远时略向内场中心偏移，画面能容纳更多跑道和对手。
         const pullCenter = 0.25 * turnFactor * (1 - finishT);
@@ -105,7 +113,7 @@
           zoom: mix(topDownZoom, finishZoom, finishT),
           angle: finishT * Math.PI / 2,
           sx: mix(topCenterX, finishScreenX, finishT),
-          sy: mix(topCenterY, finishScreenY, finishT),
+          sy: mix(mix(startY, topCenterY, startPullIn), finishScreenY, finishT),
           finishT,
           followRate: mix(4.8, 18, finishT),
         };
@@ -176,7 +184,7 @@
       ctx.restore();
 
       if (racing) {
-        const markerPt = matrix.transformPoint({ x: cfg.cx - cfg.halfW + cfg.trackWidth / 2, y: cfg.cy + 92 });
+        const markerPt = matrix.transformPoint({ x: cfg.cx - cfg.halfW + cfg.trackWidth + 150, y: cfg.cy });
         if (markerPt.x > -80 && markerPt.x < width + 80 && markerPt.y > 460 && markerPt.y < height - 60) {
           const finalLap = race.leaderDist >= race.trackMeters - config.gameplay.lapMeters;
           LiveApp.Painter.drawBadge(ctx, markerPt.x, markerPt.y, finalLap ? '🏁 终点' : `起点 / ${config.gameplay.lapMeters}m`);
@@ -185,9 +193,10 @@
 
       const angle = this.cam.angle;
       const finishT = target.finishT;
-      const runnerScale = mix(Math.min(0.90, 0.36 + 0.46 * this.cam.zoom), 0.90, finishT);
+      const runnerScale = mix(Math.min(0.9, 0.32 + 0.44 * this.cam.zoom), 0.90, finishT);
       const camera = {
         scale: runnerScale,
+        laneWidth: cfg.trackWidth / world.laneCount * this.cam.zoom,
         project(pt) {
           const p = matrix.transformPoint(pt);
           pt.x = p.x;
@@ -203,7 +212,7 @@
         },
       };
 
-      if (racing) world._drawRaceRunners(ctx, snapshot, dtSec, camera);
+      if (racing) world._drawRaceRunners(ctx, snapshot, camera);
       else world._drawRunners(ctx, snapshot, dtSec, camera);
       LiveApp.Painter.drawRaceOverlay(ctx, snapshot, config, world.elapsed);
     }

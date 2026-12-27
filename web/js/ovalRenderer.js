@@ -17,13 +17,6 @@
       this.elapsed = 0;
       this.view = new Map(); // runnerId -> { row, lane } 仅用于平滑移动
       this.props = this._generateProps();
-      const gifts = Object.values(config.gifts);
-      this.casualGifts = gifts.filter(g => g.actionLabel);
-      this.raceGifts = [
-        { icon: '🪄', name: '任意仙女棒', desc: '×1.5 · +2秒' },
-        { icon: '💊', name: '能力药丸', desc: '滑板×1.75 · 3秒' },
-        { icon: '✨', name: '魔法镜', desc: '单车×2.2 · 3秒' },
-      ];
     }
 
     get innerCornerR() {
@@ -32,6 +25,10 @@
 
     get rowGap() {
       return 1 / (Math.ceil(this.config.gameplay.maxRunners / this.laneCount) + 1);
+    }
+
+    get raceGap() {
+      return this.cfg.trackWidth / this.laneCount * 1.3;
     }
 
     get lapLength() {
@@ -88,7 +85,7 @@
       const race = snapshot.race;
       if (race && race.phase === 'racing' && race.entries) {
         this._drawRaceMarker(ctx, race);
-        this._drawRaceRunners(ctx, snapshot, dtSec);
+        this._drawRaceRunners(ctx, snapshot);
       } else {
         this._drawRunners(ctx, snapshot, dtSec);
       }
@@ -455,7 +452,9 @@
     _drawRunners(ctx, snapshot, dtSec, camera = null) {
       const lerp = Math.min(1, dtSec * 6.5);
       const base = camera ? camera.scale : this.cfg.runnerScale;
-      const gap = this.rowGap;
+      const countdown = snapshot.race.phase === 'countdown';
+      const gap = countdown ? this.raceGap / this.lapLength : this.rowGap;
+      const laneWidth = camera?.laneWidth ?? this.cfg.trackWidth / this.laneCount;
       const seen = new Set();
       const items = [];
 
@@ -470,14 +469,24 @@
         v.lane += (lane - v.lane) * lerp;
         seen.add(r.id);
 
-        const pt = this._trackPoint(snapshot.lapProgressFloat - v.row * gap, v.lane);
+        if (countdown) {
+          v.row = row;
+          v.lane = lane;
+        }
+        const progress = countdown ? -P.raceRowOffset(row + 1, gap) : snapshot.lapProgressFloat - v.row * gap;
+        const pt = this._trackPoint(progress, v.lane);
         if (camera) {
           camera.project(pt);
           if (camera.cull && camera.cull(pt)) return;
         }
+        if (countdown) pt.y -= 5 * Math.abs(Math.sin(this.elapsed * 14 + r.phaseOffset));
         const leader = r === snapshot.leader;
         const champion = r.id === snapshot.race.championId;
-        items.push({ r, ...pt, leader, champion, highlighted: leader || r.highlightTimer > 0 });
+        items.push({
+          r, ...pt, leader, champion, highlighted: leader || r.highlightTimer > 0,
+          ready: countdown && snapshot.race.phaseTimer <= 1,
+          plateWidth: countdown && !leader ? laneWidth + 4 : null,
+        });
       };
       snapshot.lanes.forEach((lane, i) => lane.forEach((r, row) => add(r, row, i)));
       if (snapshot.leader) add(snapshot.leader, -0.9, (this.laneCount - 1) / 2);
@@ -496,29 +505,21 @@
       P.drawBadge(ctx, cx - halfW + trackWidth / 2, cy + 78, finalLap ? '🏁 终点' : `起点 / ${this.config.gameplay.lapMeters}m`);
     }
 
-    _drawRaceRunners(ctx, snapshot, dtSec, camera = null) {
+    _drawRaceRunners(ctx, snapshot, camera = null) {
       const race = snapshot.race;
-      const lerp = Math.min(1, dtSec * 8);
       const base = camera ? camera.scale : this.cfg.runnerScale;
+      const pxPerMeter = this.lapLength / this.config.gameplay.lapMeters;
       const firstId = race.rankings[0]?.id || null;
 
-      const seen = new Set();
+      this.view.clear();
       const items = [];
       let offscreenFind = null;
       for (let idx = 0; idx < race.rankings.length; idx++) {
         const entry = race.rankings[idx];
         const { runner: r, boostKind, boostMult, boostVehicle } = entry;
         const laneIdx = race.laneMap.get(r.id) ?? 0;
-        const targetProgress = entry.distanceM / this.config.gameplay.lapMeters;
-        let v = this.view.get(r.id);
-        if (!v) {
-          v = { row: 0, lane: laneIdx };
-          this.view.set(r.id, v);
-        }
-        v.lane += (laneIdx - v.lane) * lerp;
-        seen.add(r.id);
-
-        const pt = this._trackPoint(targetProgress, v.lane);
+        const extra = P.raceSpacing(entry, this.config.race, pxPerMeter, this.raceGap);
+        const pt = this._trackPoint((entry.distanceM * pxPerMeter - extra) / this.lapLength, laneIdx);
         if (camera) {
           camera.project(pt);
           if (camera.cull && camera.cull(pt)) {
@@ -529,15 +530,12 @@
           }
         }
         items.push({
-          r, boostKind, boostMult, boostVehicle,
+          r, boostKind, boostMult, boostVehicle, distanceM: entry.distanceM,
           ...pt,
+          plateWidth: r.id === firstId ? null : (camera?.laneWidth ?? this.cfg.trackWidth / this.laneCount) + 4,
           leader: r.id === firstId,
           highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
         });
-      }
-
-      for (const id of this.view.keys()) {
-        if (!seen.has(id)) this.view.delete(id);
       }
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);

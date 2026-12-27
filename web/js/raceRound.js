@@ -14,24 +14,25 @@
     join(runner, distanceM) {
       if (this.entries.has(runner.id)) return;
       this.entries.set(runner.id, {
-        runner, distanceM, likes: 0, cheerCooldown: 0,
-        boostKind: null, boostMult: 1, boostVehicle: null, boostSec: 0,
+        runner, distanceM, startRow: 0, likes: 0, cheerCooldown: 0,
+        boosts: [],
       });
     }
 
-    // 单一加速态，不顺延；高倍率加速期间不被低倍率覆盖。
+    // 队首立即生效，低档礼物按倍率降序等待，每档最多一段。
     _applyBoost(entry, kind, mult, durationSec, vehicle = null, mode = 'add') {
-      if (entry.boostSec > 0 && mult < entry.boostMult) return false;
-      if (entry.boostSec > 0 && entry.boostKind === kind && entry.boostMult === mult) {
-        entry.boostSec = mode === 'refresh'
-          ? Math.max(entry.boostSec, durationSec)
-          : entry.boostSec + durationSec;
-        if (vehicle) entry.boostVehicle = vehicle;
+      const boosts = entry.boosts;
+      const active = boosts[0];
+      if (active && mult < active.mult && kind === 'free') return false;
+      const same = boosts.find(b => b.mult === mult);
+      if (same) {
+        same.seconds = mode === 'refresh'
+          ? Math.max(same.seconds, durationSec)
+          : same.seconds + durationSec;
       } else {
-        entry.boostKind = kind;
-        entry.boostMult = mult;
-        entry.boostVehicle = vehicle;
-        entry.boostSec = durationSec;
+        if (active && mult > active.mult) boosts.shift();
+        boosts.push({ kind, mult, seconds: durationSec, vehicle });
+        boosts.sort((a, b) => b.mult - a.mult);
       }
       return true;
     }
@@ -43,10 +44,13 @@
       return this._applyBoost(entry, 'free', this.config.freeMultiplier, this.config.cheerDurationSec, null, 'refresh');
     }
 
-    addLikes(id, count) {
+    addLikes(id, count, elapsed) {
       const entry = this.entries.get(id);
       if (!entry || entry.distanceM >= this.config.trackMeters) return 0;
-      const { likesPerBoost, likeDurationSec, freeMultiplier } = this.config;
+      const { likesPerBoost, likeDurationSec, freeMultiplier, likeGapSec } = this.config;
+      // 推送按批到达，只能用相邻批次的比赛时间判断连续性。
+      if (entry.likes && elapsed - entry.lastLikeSec > likeGapSec) entry.likes = 0;
+      entry.lastLikeSec = elapsed;
       const total = entry.likes + count;
       const boosts = Math.floor(total / likesPerBoost);
       entry.likes = total % likesPerBoost;
@@ -61,20 +65,34 @@
     }
 
     tick(dtSec, baseSpeedMps) {
+      const { trackMeters } = this.config;
+      const finishes = [];
       for (const entry of this.entries.values()) {
-        if (entry.distanceM >= this.config.trackMeters) continue;
-        const active = Math.min(entry.boostSec, dtSec);
-        const speed = baseSpeedMps * (entry.runner.speedScale || 1);
-        entry.distanceM += speed * (dtSec + active * (entry.boostMult - 1));
-        entry.boostSec -= active;
-        if (entry.boostSec <= 0) {
-          entry.boostSec = 0;
-          entry.boostKind = null;
-          entry.boostMult = 1;
-          entry.boostVehicle = null;
+        if (entry.distanceM >= trackMeters) continue;
+        let elapsed = 0;
+        while (elapsed < dtSec) {
+          const boost = entry.boosts[0];
+          const segment = Math.min(dtSec - elapsed, boost?.seconds ?? Infinity);
+          const velocity = baseSpeedMps * (boost?.mult ?? 1);
+          const toLine = (trackMeters - entry.distanceM) / velocity;
+          const nextDistance = entry.distanceM + velocity * segment;
+          if (nextDistance >= trackMeters) {
+            entry.distanceM = trackMeters;
+            entry.boosts.length = 0;
+            finishes.push({ r: entry.runner, offset: elapsed + Math.min(toLine, segment) });
+            break;
+          }
+          entry.distanceM = nextDistance;
+          elapsed += segment;
+          if (boost) {
+            boost.seconds -= segment;
+            if (boost.seconds <= 0) entry.boosts.shift();
+          }
         }
         entry.cheerCooldown = Math.max(0, entry.cheerCooldown - dtSec);
       }
+      finishes.sort((a, b) => a.offset - b.offset);
+      return finishes;
     }
   }
 

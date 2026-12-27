@@ -67,7 +67,7 @@
 
       this.drawBackground(background, worldDist, isRacing ? race : null);
       const hidden = isRacing
-        ? this._drawRaceRunners(ctx, snapshot, lerp)
+        ? this._drawRaceRunners(ctx, snapshot)
         : this._drawRunners(ctx, snapshot, lerp);
       this._drawHiddenHint(ctx, hidden, isRacing);
       P.drawRaceOverlay(ctx, snapshot, this.config, this.elapsed);
@@ -316,17 +316,18 @@
       return hidden;
     }
 
-    _drawRaceRunners(ctx, snapshot, lerp) {
+    _drawRaceRunners(ctx, snapshot) {
       const { width } = this.config.stage;
       const { trackTop, trackHeight, leaderX, lapLengthPx } = this.cfg;
       const race = snapshot.race;
       const laneCount = snapshot.lanes.length;
       const laneH = trackHeight / laneCount;
       const pxPerMeter = lapLengthPx / this.config.gameplay.lapMeters;
+      const gap = this.rowStep * 0.75;
       const firstId = race.rankings[0]?.id || null;
       const base = 0.88;
 
-      const seen = new Set();
+      this.view.clear();
       const items = [];
       let hidden = 0;
       let offscreenFind = null;
@@ -335,18 +336,11 @@
         const entry = race.rankings[idx];
         const { runner: r, boostKind, boostMult, boostVehicle } = entry;
         const laneIdx = race.laneMap.get(r.id) ?? 0;
-        const tx = leaderX + (race.leaderDist - entry.distanceM) * pxPerMeter;
+        const tx = leaderX + (race.leaderDist - entry.distanceM) * pxPerMeter
+          + P.raceSpacing(entry, this.config.race, pxPerMeter, gap);
         const ty = trackTop + laneH * (laneIdx + 0.5) + 26;
-        let v = this.view.get(r.id);
-        if (!v) {
-          v = { x: tx, y: ty };
-          this.view.set(r.id, v);
-        }
-        v.x = entry.finished ? tx : v.x + (tx - v.x) * lerp;
-        v.y += (ty - v.y) * lerp;
-        seen.add(r.id);
 
-        if (v.x > width + 110) {
+        if (tx > width + 110) {
           hidden++;
           if (r.finding && r.highlightTimer > 0 && (!offscreenFind || r.highlightTimer > offscreenFind.r.highlightTimer)) {
             offscreenFind = { r, rank: idx + 1 };
@@ -354,16 +348,12 @@
           continue;
         }
         items.push({
-          r, boostKind, boostMult, boostVehicle,
-          x: v.x,
-          y: v.y,
+          r, boostKind, boostMult, boostVehicle, distanceM: entry.distanceM,
+          x: tx,
+          y: ty,
           leader: r.id === firstId,
           highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
         });
-      }
-
-      for (const id of this.view.keys()) {
-        if (!seen.has(id)) this.view.delete(id);
       }
 
       items.sort((a, b) => a.y - b.y || a.highlighted - b.highlighted);
