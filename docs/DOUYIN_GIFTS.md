@@ -8,21 +8,21 @@
 
 | 名称 | 抖币 | 休闲效果 | 竞速效果 | 礼物 ID |
 |---|---:|---|---|---|
-| 仙女棒 | 1 | 优先入场，每件与本道前一人换位，止于第一排 | ×1.5 加速 2 秒 | `n1/Dg1905sj1FyoBlQBvmbaDZFBNaKuKZH6zxHkv8Lg5x2cRfrKUTb8gzMs=` |
-| 紫色仙女棒 | 1 | 插队加入 / 礼物提示条 | ×1.5 加速 2 秒 | `gs+95ujNzXXSCtLTv97fWgbApTQi0sqz1BULB+7w62g+v4sFxINvxOIrXCw=` |
-| 绿色仙女棒 | 1 | 插队加入 / 礼物提示条 | ×1.5 加速 2 秒 | `XHS+QR5Cv0b9ydsZZ5mLkrhPtMTTdrLsgfWNU/QX2IfUy2P6dmDaRHJT+0U=` |
-| 黄色仙女棒 | 1 | 插队加入 + 骑自行车（重复触发特技） | ×1.5 加速 2 秒 | `eplFUy7i0B0fiv0Iym1MpOZa5XmUE8g/WUAyJ6Tc+UJJDpcs7pzclNOz/WM=` |
-| 蓝色仙女棒 | 1 | 插队加入 + 踩滑板（重复触发特技） | ×1.5 加速 2 秒 | `4I66OIE1HKWfM7PNvAHtAgYUSNlggSEgcpo3ai8GYQXAWqjrDuH8NtjsWEQ=` |
+| 仙女棒 | 1 | 优先入场，每件与本道前一人换位，止于第一排 | ×1.4 加速 2 秒 | `n1/Dg1905sj1FyoBlQBvmbaDZFBNaKuKZH6zxHkv8Lg5x2cRfrKUTb8gzMs=` |
+| 紫色仙女棒 | 1 | 插队加入 / 礼物提示条 | ×1.4 加速 2 秒 | `gs+95ujNzXXSCtLTv97fWgbApTQi0sqz1BULB+7w62g+v4sFxINvxOIrXCw=` |
+| 绿色仙女棒 | 1 | 插队加入 / 礼物提示条 | ×1.4 加速 2 秒 | `XHS+QR5Cv0b9ydsZZ5mLkrhPtMTTdrLsgfWNU/QX2IfUy2P6dmDaRHJT+0U=` |
+| 黄色仙女棒 | 1 | 插队加入 + 骑自行车（重复触发特技） | ×1.4 加速 2 秒 | `eplFUy7i0B0fiv0Iym1MpOZa5XmUE8g/WUAyJ6Tc+UJJDpcs7pzclNOz/WM=` |
+| 蓝色仙女棒 | 1 | 插队加入 + 踩滑板（重复触发特技） | ×1.4 加速 2 秒 | `4I66OIE1HKWfM7PNvAHtAgYUSNlggSEgcpo3ai8GYQXAWqjrDuH8NtjsWEQ=` |
 | 能力药丸 | 10 | 插队抢领队（已是领队连任欢呼） | 可入场或候场，不加速 | `28rYzVFNyXEXFC8HI+f/WG+I7a6lfl3OyZZjUS+CVuwCgYZrPrUdytGHu0c=` |
-| 魔法镜 | 19 | 插队加入 / 礼物提示条 | ×1.75 滑板冲刺 3 秒 | `fJs8HKQ0xlPRixn8JAUiL2gFRiLD9S6IFCFdvZODSnhyo9YN8q7xUuVVyZI=` |
-| 爱的爆炸 | 199 | 插队加入 / 礼物提示条 | ×2.2 自行车冲刺 10 秒 | `gx7pmjQfhBaDOG2XkWI2peZ66YFWkCWRjZXpTqb23O/epru+sxWyTV/3Ufs=` |
+| 魔法镜 | 19 | 插队加入 / 礼物提示条 | ×1.75 滑板冲刺 4 秒 | `fJs8HKQ0xlPRixn8JAUiL2gFRiLD9S6IFCFdvZODSnhyo9YN8q7xUuVVyZI=` |
+| 爱的爆炸 | 199 | 插队加入 / 礼物提示条 | ×2.2 自行车冲刺 12 秒 | `gx7pmjQfhBaDOG2XkWI2peZ66YFWkCWRjZXpTqb23O/epru+sxWyTV/3Ufs=` |
 | 甜甜圈 | 52 | 后续版本备选（首版未接入） | 后续版本备选（首版未接入） | `PJ0FFeaDzXUreuUBZH6Hs+b56Jh0tQjrq0bIrrlZmv13GSAL9Q1hf59fjGk=` |
 | 能量电池 | 99 | 后续版本备选（首版未接入） | 后续版本备选（首版未接入） | `IkkadLfz7O/a5UR45p/OOCCG6ewAWVbsuzR/Z+v1v76CBU+mTG/wPjqdpfg=` |
 
 ## 接入约定（计划）
 
 - 本地模拟继续由 web/js/ui.js 发出 [统一互动事件](PROTOCOL.md)。内部 giftId 保留为玩法键。
-- 竞速同档累加时长，高档立即覆盖当前低档，低档等高档结束后按倍率降序接续。冲线或结算即清空所有加速。
+- 竞速同档累加时长，高档立即生效并保留低档礼物剩余时长，低档等高档结束后按倍率降序接续。冲线或结算即清空所有加速。
 - 正式接入前完成隔离（待开发）。官方自测和直播共用 server/ 的回调处理逻辑，测试和正式推送路径、凭据及房间隔离。验签、按消息 ID 去重、映射礼物后通过 WebSocket 推送；未配置的礼物不自动套用入场效果。
 - 接入时仅增加一个前端 WebSocket 适配器，沿用 interaction 事件和 gameState.js。联调与正式模式关闭 main.js 的演示观众填充。模拟快进和重置仅限本地。
 - 具体效果和连送处理见[玩法规则](GAMEPLAY.md#2-礼物互动)。

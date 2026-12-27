@@ -205,6 +205,10 @@ body {
   transition: width 0.25s linear;
 }
 
+.progress-fill.sprint {
+  background: linear-gradient(90deg, #ffd166, #e75a34);
+}
+
 .progress-fill::after {
   content: "";
   position: absolute;

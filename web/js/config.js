@@ -2,6 +2,7 @@
   'use strict';
 
   const LiveApp = (global.LiveApp = global.LiveApp || {});
+  const wandMultiplier = 1.4;
 
   LiveApp.CONFIG = {
     stage: {
@@ -59,7 +60,7 @@
       cheerDurationSec: 1,
       likeDurationSec: 1,
       freeMultiplier: 1.25,
-      giftMultiplier: 1.5,
+      giftMultiplier: wandMultiplier,
     },
     gameplay: {
       lanes: 4,
@@ -141,7 +142,7 @@
         name: '仙女棒',
         actionLabel: '插队前进1位',
         boostSec: 2,
-        boostMult: 1.5,
+        boostMult: wandMultiplier,
         iconUrl: 'assets/gifts/wand.png',
       },
       rose: {
@@ -149,7 +150,7 @@
         sfx: 'transform',
         name: '紫色仙女棒',
         boostSec: 2,
-        boostMult: 1.5,
+        boostMult: wandMultiplier,
         iconUrl: 'assets/gifts/wand-purple.png',
       },
       lollipop: {
@@ -157,7 +158,7 @@
         sfx: 'transform',
         name: '绿色仙女棒',
         boostSec: 2,
-        boostMult: 1.5,
+        boostMult: wandMultiplier,
         iconUrl: 'assets/gifts/wand-green.png',
       },
       firework: {
@@ -167,7 +168,7 @@
         actionLabel: '滑板',
         vehicle: 'skate',
         boostSec: 2,
-        boostMult: 1.5,
+        boostMult: wandMultiplier,
         iconUrl: 'assets/gifts/wand-blue.png',
       },
       pinwheel: {
@@ -177,7 +178,7 @@
         actionLabel: '自行车',
         vehicle: 'bike',
         boostSec: 2,
-        boostMult: 1.5,
+        boostMult: wandMultiplier,
         iconUrl: 'assets/gifts/wand-yellow.png',
       },
       sunglasses: {
@@ -191,7 +192,7 @@
         id: 'mirror',
         sfx: 'transform',
         name: '魔法镜',
-        boostSec: 3,
+        boostSec: 4,
         boostMult: 1.75,
         boostVehicle: 'skate',
         boostLabel: '滑板',
@@ -201,7 +202,7 @@
         id: 'love',
         sfx: 'transform',
         name: '爱的爆炸',
-        boostSec: 10,
+        boostSec: 12,
         boostMult: 2.2,
         boostVehicle: 'bike',
         boostLabel: '自行车',

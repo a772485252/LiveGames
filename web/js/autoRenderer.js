@@ -19,6 +19,7 @@
 
     prepareBackground() {
       this.cam.ready = false;
+      this.giftShot = null;
       if (this.worldCanvas) return;
       const { worldWidth, worldHeight } = this.world;
       this.worldCanvas = document.createElement('canvas');
@@ -28,6 +29,20 @@
       this.world._drawField(ctx);
       this.world._drawTrack(ctx);
       this.world._drawInfield(ctx);
+      // 距离牌按单圈标记，随场地缓存，第二圈仍指向同一位置。
+      const lap = this.world.config.gameplay.lapMeters;
+      for (let m = 100; m < lap; m += 100) {
+        const pt = this.world._trackPoint(m / lap, -1.8);
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.scale(2.1, 2.1);
+        LiveApp.Painter.drawBadge(ctx, 0, 0, `本圈 ${m}m`);
+        ctx.restore();
+      }
+    }
+
+    focusGift(id) {
+      if (!this.giftShot) this.giftShot = { id, start: null };
     }
 
     _computeTarget(snapshot) {
@@ -100,6 +115,8 @@
         const lapFrac = focusLap - Math.floor(focusLap);
         const turnFactor = Math.pow(Math.abs(Math.sin(lapFrac * Math.PI * 2)), 1.6);
         const cruiseZoom = mix(closeZoom, turnZoom, turnFactor);
+        const remaining = race.trackMeters - leaderDist;
+        const midRace = startPullIn === 1 && remaining > 100;
         const topDownZoom = mix(startZoom, cruiseZoom, startPullIn);
 
         // 弯道拉远时略向内场中心偏移，画面能容纳更多跑道和对手。
@@ -107,10 +124,37 @@
         const topDownX = mix(focusPt.x, cfg.cx, pullCenter);
         const topDownY = mix(focusPt.y, cfg.cy, pullCenter);
 
+        // 特写与回切共用比赛时钟，连送不延长镜头，最后 100 米优先跟拍领跑者。
+        let subject;
+        let shotZoom = 1.35;
+        let weight = 0;
+        if (!midRace) this.giftShot = null;
+        if (this.giftShot) {
+          const shot = this.giftShot;
+          shot.start ??= race.elapsed;
+          const age = race.elapsed - shot.start;
+          if (age >= 8) this.giftShot = null;
+          if (age < 2.8) {
+            subject = rankings.find(r => r.id === shot.id);
+            if (subject) {
+              weight = ease(age / 0.45) * ease((2.8 - age) / 0.6);
+            }
+          }
+        }
+        if (!subject && midRace && race.leadChangeTimer > 0) {
+          subject = rankings[0];
+          shotZoom = cruiseZoom + 0.16;
+          weight = ease(race.leadChangeTimer);
+        }
+        weight *= ease((remaining - 100) / 12);
+        const point = subject && world._racePoint(subject, race);
+        const x = mix(topDownX, leaderPt.x, finishT);
+        const y = mix(topDownY, leaderPt.y, finishT);
         return {
-          x: mix(topDownX, leaderPt.x, finishT),
-          y: mix(topDownY, leaderPt.y, finishT),
-          zoom: mix(topDownZoom, finishZoom, finishT),
+          subject, point,
+          x: point ? mix(x, point.x, weight) : x,
+          y: point ? mix(y, point.y, weight) : y,
+          zoom: mix(mix(topDownZoom, finishZoom, finishT), shotZoom, weight),
           angle: finishT * Math.PI / 2,
           sx: mix(topCenterX, finishScreenX, finishT),
           sy: mix(mix(startY, topCenterY, startPullIn), finishScreenY, finishT),
@@ -195,6 +239,8 @@
       const finishT = target.finishT;
       const runnerScale = mix(Math.min(0.9, 0.32 + 0.44 * this.cam.zoom), 0.90, finishT);
       const camera = {
+        subject: target.subject,
+        point: target.point,
         scale: runnerScale,
         laneWidth: cfg.trackWidth / world.laneCount * this.cam.zoom,
         project(pt) {

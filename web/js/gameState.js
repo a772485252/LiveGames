@@ -749,7 +749,8 @@
           this._feedback(self, '一起冲呀!');
           return `${user.nickname} 发「加油」为自己助威`;
         }
-        if (this.raceRound.entries.get(user.id).distanceM >= this.config.race.trackMeters) {
+        const entry = this.raceRound.entries.get(user.id);
+        if (entry.distanceM >= this.config.race.trackMeters) {
           this._feedback(self, '已冲线！');
           return `${user.nickname} 已冲线，为大家助威`;
         }
@@ -757,7 +758,7 @@
         this._feedback(self, boosted ? '加油加速!' : '继续冲呀!');
         return boosted
           ? `${user.nickname} 发「加油」触发竞速加速 +${this.config.race.cheerDurationSec} 秒`
-          : `${user.nickname} 发「加油」为自己助威（加速冷却中）`;
+          : `${user.nickname} 发「加油」为自己助威（${entry.cheerCooldown > 0 ? '加速冷却中' : '礼物加速中'}）`;
       }
 
       self.jumpTimer = 0.75;

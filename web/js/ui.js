@@ -486,6 +486,8 @@
       this._syncRankDock(snapshot);
       this.els.likePrompt.hidden = race.phase !== 'idle';
       this.els.lapLabel.hidden = race.phase === 'idle';
+      const left = race.trackMeters - race.leaderDist;
+      this.els.progressFill.classList.toggle('sprint', race.phase === 'racing' && left <= 200);
       if (race.phase !== 'idle') {
         if (race.phase === 'countdown') {
           this.els.lapLabel.textContent = `🏁 ${race.trackMeters}米准备`;
@@ -493,7 +495,14 @@
           this.els.progressPct.textContent = `已满 ${race.triggerLikes} 赞`;
         } else if (race.phase === 'racing') {
           const pct = Math.min(100, Math.round((race.leaderDist / race.trackMeters) * 100));
-          this.els.lapLabel.textContent = `⚡ ${race.trackMeters}米竞速`;
+          let label = `⚡ ${race.trackMeters}米竞速`;
+          if (left <= 0) label = '🏁 首位冲线';
+          else if (left <= 50) label = '🏁 终点冲刺';
+          else if (left <= 100) label = '🔥 最后100米';
+          else if (left <= 200) label = '🔥 最后200米';
+          else if (race.leaderDist >= this.config.gameplay.lapMeters) label = '🔔 最后一圈';
+          else if (race.leaderDist >= 200) label = '⚡ 首圈过半';
+          this.els.lapLabel.textContent = label;
           this.els.progressFill.style.width = `${pct}%`;
           this.els.progressPct.textContent = `${Math.floor(race.leaderDist)}m`;
         } else {

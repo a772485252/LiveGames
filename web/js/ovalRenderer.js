@@ -10,6 +10,7 @@
       this.ctx = ctx;
       this.config = config;
       this.cfg = cfg;
+      this.pxPerMeter = this.lapLength / config.gameplay.lapMeters;
       this.worldWidth = cfg.width || config.stage.width;
       this.worldHeight = cfg.height || config.stage.height;
       const { cx, cy } = this.cfg;
@@ -505,10 +506,14 @@
       P.drawBadge(ctx, cx - halfW + trackWidth / 2, cy + 78, finalLap ? '🏁 终点' : `起点 / ${this.config.gameplay.lapMeters}m`);
     }
 
+    _racePoint(entry, race) {
+      const extra = P.raceSpacing(entry, this.config.race, this.pxPerMeter, this.raceGap);
+      return this._trackPoint((entry.distanceM * this.pxPerMeter - extra) / this.lapLength, race.laneMap.get(entry.id) ?? 0);
+    }
+
     _drawRaceRunners(ctx, snapshot, camera = null) {
       const race = snapshot.race;
       const base = camera ? camera.scale : this.cfg.runnerScale;
-      const pxPerMeter = this.lapLength / this.config.gameplay.lapMeters;
       const firstId = race.rankings[0]?.id || null;
 
       this.view.clear();
@@ -517,9 +522,7 @@
       for (let idx = 0; idx < race.rankings.length; idx++) {
         const entry = race.rankings[idx];
         const { runner: r, boostKind, boostMult, boostVehicle } = entry;
-        const laneIdx = race.laneMap.get(r.id) ?? 0;
-        const extra = P.raceSpacing(entry, this.config.race, pxPerMeter, this.raceGap);
-        const pt = this._trackPoint((entry.distanceM * pxPerMeter - extra) / this.lapLength, laneIdx);
+        const pt = camera?.subject === entry ? camera.point : this._racePoint(entry, race);
         if (camera) {
           camera.project(pt);
           if (camera.cull && camera.cull(pt)) {

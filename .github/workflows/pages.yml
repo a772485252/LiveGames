@@ -22,6 +22,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check JavaScript syntax
+        run: |
+          for file in web/js/*.js server/*.js; do
+            node --check "$file"
+          done
+      - name: Check offline demo
+        run: |
+          pwsh -File scripts/build-offline.ps1
+          git diff --exit-code --stat -- live-demo.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

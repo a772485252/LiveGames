@@ -30,7 +30,8 @@
           ? Math.max(same.seconds, durationSec)
           : same.seconds + durationSec;
       } else {
-        if (active && mult > active.mult) boosts.shift();
+        // 礼物只打断免费加速，已付费的剩余时长留在队列中接续。
+        if (active?.kind === 'free' && mult > active.mult) boosts.shift();
         boosts.push({ kind, mult, seconds: durationSec, vehicle });
         boosts.sort((a, b) => b.mult - a.mult);
       }
@@ -40,8 +41,9 @@
     cheer(id) {
       const entry = this.entries.get(id);
       if (!entry || entry.cheerCooldown > 0 || entry.distanceM >= this.config.trackMeters) return false;
-      entry.cheerCooldown = this.config.cheerCooldownSec;
-      return this._applyBoost(entry, 'free', this.config.freeMultiplier, this.config.cheerDurationSec, null, 'refresh');
+      const applied = this._applyBoost(entry, 'free', this.config.freeMultiplier, this.config.cheerDurationSec, null, 'refresh');
+      if (applied) entry.cheerCooldown = this.config.cheerCooldownSec;
+      return applied;
     }
 
     addLikes(id, count, elapsed) {

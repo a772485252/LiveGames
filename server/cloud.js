@@ -1,6 +1,14 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { interaction, verify } from './douyin.js';
 
+if (process.env.APP_ENV !== 'test') throw new Error('当前仅支持自测，请显式设置 APP_ENV=test');
+const eventsToken = process.env.EVENTS_TOKEN?.trim();
+if (!eventsToken || eventsToken === 'default') throw new Error('请配置独立的 EVENTS_TOKEN');
+const origin = process.env.EVENTS_ORIGIN || 'null';
+if (origin !== 'null' && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin)) {
+  throw new Error('EVENTS_ORIGIN 应为单个页面来源，不含路径');
+}
 const port = Number(process.env.PORT) || 8000;
 const room = process.env.TEST_ROOM_ID || '1000000000000000001';
 if (!/^1\d{18}$/.test(room)) throw new Error('TEST_ROOM_ID 必须是 1 开头的 19 位数字');
@@ -10,7 +18,7 @@ const secrets = new Map([
   ['live_comment', process.env.TEST_COMMENT_SECRET || 'default'],
   ['live_like', process.env.TEST_LIKE_SECRET || 'default'],
 ]);
-const eventsToken = process.env.EVENTS_TOKEN || '';
+const stream = randomUUID();
 
 const windowMs = 5 * 60 * 1000;
 const pollTimeoutMs = 15000;
@@ -20,16 +28,11 @@ const queue = [];
 const waiters = new Set();
 let seq = 0;
 
-function sendJson(res, status, data, cors = false) {
+function sendJson(res, status, data) {
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   };
-  if (cors) {
-    headers['Access-Control-Allow-Origin'] = '*';
-    headers['Access-Control-Allow-Methods'] = 'GET, OPTIONS';
-    headers['Access-Control-Allow-Headers'] = 'x-events-token';
-  }
   res.writeHead(status, headers).end(JSON.stringify(data));
 }
 
@@ -58,29 +61,28 @@ function enqueue(type, batch, timestamp) {
 }
 
 function handleEvents(req, res, url) {
+  res.setHeader('Access-Control-Allow-Origin', origin);
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Access-Control-Allow-Headers': 'x-events-token',
     }).end();
     return;
   }
   if (req.method !== 'GET') return res.writeHead(405).end();
-  if (eventsToken) {
-    const provided = url.searchParams.get('token') || req.headers['x-events-token'] || '';
-    if (provided !== eventsToken) return sendJson(res, 401, { error: 'unauthorized' }, true);
-  }
+  if (req.headers['x-events-token'] !== eventsToken) return sendJson(res, 401, { error: 'unauthorized' });
 
   const rawSince = url.searchParams.get('since');
-  const since = rawSince === null ? seq : Number(rawSince);
+  if (rawSince === null) return sendJson(res, 200, { stream, seq, events: [] });
+  // 进程重启后旧序号失效，从新进程的缓存起点接续。
+  const since = url.searchParams.get('stream') === stream ? Number(rawSince) : 0;
   if (!Number.isSafeInteger(since) || since < 0) {
-    return sendJson(res, 400, { error: 'invalid since' }, true);
+    return sendJson(res, 400, { error: 'invalid since' });
   }
 
   const collect = () => queue.filter(item => item.seq > since).map(item => item.event);
   const immediate = collect();
-  if (immediate.length > 0) return sendJson(res, 200, { seq, events: immediate }, true);
+  if (immediate.length > 0) return sendJson(res, 200, { stream, seq, events: immediate });
 
   let settled = false;
   const finish = () => {
@@ -88,11 +90,11 @@ function handleEvents(req, res, url) {
     settled = true;
     clearTimeout(timer);
     waiters.delete(finish);
-    sendJson(res, 200, { seq, events: collect() }, true);
+    sendJson(res, 200, { stream, seq, events: collect() });
   };
   const timer = setTimeout(finish, pollTimeoutMs);
   waiters.add(finish);
-  req.on('close', () => {
+  res.on('close', () => {
     settled = true;
     clearTimeout(timer);
     waiters.delete(finish);
@@ -148,7 +150,7 @@ createServer({ requestTimeout: 30000 }, (req, res) => {
   const pathname = url.pathname;
 
   if (pathname === '/' || pathname === '/health' || pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, service: 'live-server', room, seq }, true);
+    return sendJson(res, 200, { ok: true, service: 'live-server' });
   }
   if (pathname === '/api/events') {
     return handleEvents(req, res, url);
