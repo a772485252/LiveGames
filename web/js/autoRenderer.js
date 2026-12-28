@@ -15,11 +15,13 @@
       this.world = new LiveApp.OvalRenderer(oval.ctx, oval.config, oval.config.raceTrack);
       this.cam = { x: 0, y: 0, zoom: 0.5, angle: 0, sx: 540, sy: 1100, ready: false };
       this.lastPhase = null;
+      this.nextLoveAt = 0;
+      this.nextNormalAt = 0;
     }
 
     prepareBackground() {
       this.cam.ready = false;
-      this.giftShot = null;
+      this.shot = null;
       if (this.worldCanvas) return;
       const { worldWidth, worldHeight } = this.world;
       this.worldCanvas = document.createElement('canvas');
@@ -29,20 +31,18 @@
       this.world._drawField(ctx);
       this.world._drawTrack(ctx);
       this.world._drawInfield(ctx);
-      // 距离牌按单圈标记，随场地缓存，第二圈仍指向同一位置。
-      const lap = this.world.config.gameplay.lapMeters;
-      for (let m = 100; m < lap; m += 100) {
-        const pt = this.world._trackPoint(m / lap, -1.8);
-        ctx.save();
-        ctx.translate(pt.x, pt.y);
-        ctx.scale(2.1, 2.1);
-        LiveApp.Painter.drawBadge(ctx, 0, 0, `本圈 ${m}m`);
-        ctx.restore();
-      }
     }
 
-    focusGift(id) {
-      if (!this.giftShot) this.giftShot = { id, start: null };
+    focus(id, kind, now) {
+      // 普通礼物和「找我」共用冷却，只有「爱的爆炸」能打断普通特写。
+      if (kind === 'love') {
+        if (now < this.nextLoveAt) return;
+        this.nextLoveAt = now + 8;
+      } else {
+        if (now < this.nextNormalAt || (this.shot && now < this.shot.end)) return;
+        this.nextNormalAt = now + 10;
+      }
+      this.shot = { id, kind, start: now, end: now + (kind === 'love' ? 2.8 : 2) };
     }
 
     _computeTarget(snapshot) {
@@ -126,38 +126,51 @@
 
         // 特写与回切共用比赛时钟，连送不延长镜头，最后 100 米优先跟拍领跑者。
         let subject;
+        let point;
         let shotZoom = 1.35;
         let weight = 0;
-        if (!midRace) this.giftShot = null;
-        if (this.giftShot) {
-          const shot = this.giftShot;
-          shot.start ??= race.elapsed;
-          const age = race.elapsed - shot.start;
-          if (age >= 8) this.giftShot = null;
-          if (age < 2.8) {
-            subject = rankings.find(r => r.id === shot.id);
-            if (subject) {
-              weight = ease(age / 0.45) * ease((2.8 - age) / 0.6);
+        if (this.shot && (remaining <= 100 || race.elapsed >= this.shot.end)) this.shot = null;
+        const shot = this.shot;
+        if (shot) {
+          subject = rankings.find(r => r.id === shot.id);
+          if (subject) {
+            point = world._racePoint(subject, race);
+            // 一旦入弯，本次特写沿用俯视近景，出弯时不再次切镜。
+            if (point.onCurve) shot.onCurve = true;
+            if (shot.kind === 'love' && !shot.onCurve) {
+              return {
+                subject, point, giftFront: true, front: 1, finishT: 0,
+                x: point.x, y: point.y, zoom: 1.75,
+                angle: Math.PI / 2 - point.heading,
+                sx: topCenterX, sy: 1160,
+              };
             }
+            weight = ease((race.elapsed - shot.start) / 0.45) * ease((shot.end - race.elapsed) / 0.6);
           }
         }
         if (!subject && midRace && race.leadChangeTimer > 0) {
           subject = rankings[0];
+          point = world._racePoint(subject, race);
           shotZoom = cruiseZoom + 0.16;
           weight = ease(race.leadChangeTimer);
         }
         weight *= ease((remaining - 100) / 12);
-        const point = subject && world._racePoint(subject, race);
-        const x = mix(topDownX, leaderPt.x, finishT);
-        const y = mix(topDownY, leaderPt.y, finishT);
+        // 起跑直道朝屏幕下方，进弯前收回透视，特写优先。
+        const straightLeft = cfg.halfH - cfg.cornerR - leaderDist * world.pxPerMeter;
+        const front = ease(race.elapsed / 1.2) * ease((6 - race.elapsed) / 2)
+          * ease(straightLeft / 280) * (1 - weight);
+        const x = mix(topDownX, leaderPt.x, finishT + front);
+        const y = mix(topDownY, leaderPt.y, finishT + front);
+        const followZoom = mix(topDownZoom, 1.75, front);
+        const followY = mix(mix(startY, topCenterY, startPullIn), 1240, front);
         return {
-          subject, point,
+          subject, point, front,
           x: point ? mix(x, point.x, weight) : x,
           y: point ? mix(y, point.y, weight) : y,
-          zoom: mix(mix(topDownZoom, finishZoom, finishT), shotZoom, weight),
+          zoom: mix(mix(followZoom, finishZoom, finishT), shotZoom, weight),
           angle: finishT * Math.PI / 2,
-          sx: mix(topCenterX, finishScreenX, finishT),
-          sy: mix(mix(startY, topCenterY, startPullIn), finishScreenY, finishT),
+          sx: mix(topCenterX + 60 * front, finishScreenX, finishT),
+          sy: mix(followY, finishScreenY, finishT),
           finishT,
           followRate: mix(4.8, 18, finishT),
         };
@@ -179,6 +192,36 @@
       };
     }
 
+    // 直道只需四分之一圈的整数倍旋转，直接从底图取横条或竖条。
+    _drawFrontTrack(ctx, depth, tilt) {
+      const { x, y, sx, sy, zoom, angle } = this.cam;
+      const { width, height } = this.worldCanvas;
+      ctx.translate(sx, sy);
+      ctx.transform(1, 0, tilt, 1, 0, 0);
+      ctx.rotate(angle);
+      const horizontal = Math.abs(angle) === Math.PI / 2;
+      const reverse = angle < 0 || angle === Math.PI;
+      const origin = horizontal ? x : y;
+      const offset = dy => dy / (zoom * (1 + dy * depth));
+      let from = offset(-sy);
+      for (let dy = -sy; dy < this.world.config.stage.height - sy; dy += 4) {
+        const to = offset(dy + 4);
+        const src = origin + (reverse ? -to : from);
+        const dst = reverse ? -dy - 4 : dy;
+        if (src < (horizontal ? width : height) && src + to - from > 0) {
+          const scale = zoom * (1 + (dy + 2) * depth);
+          if (horizontal) {
+            ctx.drawImage(this.worldCanvas, src, 0, to - from, height,
+              dst, -y * scale, 4, height * scale);
+          } else {
+            ctx.drawImage(this.worldCanvas, 0, src, width, to - from,
+              -x * scale, dst, width * scale, 4);
+          }
+        }
+        from = to;
+      }
+    }
+
     render(snapshot, dtSec) {
       const { world } = this;
       const { ctx, config, cfg } = world;
@@ -187,11 +230,15 @@
 
       if (race.phase === 'countdown' && this.lastPhase !== 'countdown') {
         this.cam.ready = false;
+        this.nextLoveAt = 0;
+        this.nextNormalAt = 0;
       }
       this.lastPhase = race.phase;
 
       const target = this._computeTarget(snapshot);
-      if (!this.cam.ready) {
+      // 直道特写直接切入、跟随和切回，避免整张操场旋转。
+      if (!this.cam.ready || target.giftFront || this.cam.giftFront) {
+        this.cam.giftFront = target.giftFront;
         this.cam.x = target.x;
         this.cam.y = target.y;
         this.cam.zoom = target.zoom;
@@ -222,13 +269,30 @@
         .scale(this.cam.zoom)
         .translate(-this.cam.x, -this.cam.y);
 
+      const front = target.front || 0;
+      const depth = front * 0.00052;
+      const tilt = front * 0.24;
+      const { sx, sy } = this.cam;
+      const projectPoint = pt => {
+        const p = matrix.transformPoint(pt);
+        if (front) {
+          const dy = p.y - sy;
+          const scale = 1 / (1 - dy * depth);
+          p.x = sx + (p.x - sx + tilt * dy) * scale;
+          p.y = sy + dy * scale;
+        }
+        return p;
+      };
       ctx.save();
-      ctx.setTransform(matrix);
-      ctx.drawImage(this.worldCanvas, 0, 0);
+      if (front) this._drawFrontTrack(ctx, depth, tilt);
+      else {
+        ctx.setTransform(matrix);
+        ctx.drawImage(this.worldCanvas, 0, 0);
+      }
       ctx.restore();
 
       if (racing) {
-        const markerPt = matrix.transformPoint({ x: cfg.cx - cfg.halfW + cfg.trackWidth + 150, y: cfg.cy });
+        const markerPt = projectPoint({ x: cfg.cx - cfg.halfW + cfg.trackWidth + 150, y: cfg.cy });
         if (markerPt.x > -80 && markerPt.x < width + 80 && markerPt.y > 460 && markerPt.y < height - 60) {
           const finalLap = race.leaderDist >= race.trackMeters - config.gameplay.lapMeters;
           LiveApp.Painter.drawBadge(ctx, markerPt.x, markerPt.y, finalLap ? '🏁 终点' : `起点 / ${config.gameplay.lapMeters}m`);
@@ -237,20 +301,27 @@
 
       const angle = this.cam.angle;
       const finishT = target.finishT;
-      const runnerScale = mix(Math.min(0.9, 0.32 + 0.44 * this.cam.zoom), 0.90, finishT);
+      const runnerScale = mix(Math.min(0.9 + front * 0.25, 0.32 + 0.44 * this.cam.zoom), 0.90, finishT);
       const camera = {
         subject: target.subject,
         point: target.point,
         scale: runnerScale,
         laneWidth: cfg.trackWidth / world.laneCount * this.cam.zoom,
-        project(pt) {
-          const p = matrix.transformPoint(pt);
+        project(pt, leader) {
+          const p = projectPoint(pt);
+          if (front) {
+            const scale = 1 + (p.y - sy) * depth;
+            const featured = target.giftFront ? pt === target.point : leader;
+            pt.scale = runnerScale * scale * mix(1, featured ? 1.30 : 1.15, front);
+            pt.laneWidth = this.laneWidth * scale;
+          }
           pt.x = p.x;
           pt.y = p.y + finishT * 26;
           if (Math.abs(angle) > 0.001) {
             pt.heading += angle;
             const dx = Math.cos(pt.heading);
             if (Math.abs(dx) > 0.001) pt.facing = Math.sign(dx);
+            else if (target.giftFront) pt.facing = 1;
           }
         },
         cull(pt) {

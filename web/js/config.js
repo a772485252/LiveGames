@@ -2,7 +2,8 @@
   'use strict';
 
   const LiveApp = (global.LiveApp = global.LiveApp || {});
-  const wandMultiplier = 1.4;
+  const wandBoost = { boostSec: 1, boostMult: 1.4 };
+  const advanceWand = { ...wandBoost, advance: true, actionLabel: '插队前进1位' };
 
   LiveApp.CONFIG = {
     stage: {
@@ -60,7 +61,7 @@
       cheerDurationSec: 1,
       likeDurationSec: 1,
       freeMultiplier: 1.25,
-      giftMultiplier: wandMultiplier,
+      giftMultiplier: wandBoost.boostMult,
     },
     gameplay: {
       lanes: 4,
@@ -139,25 +140,21 @@
         id: 'heart',
         sfx: 'join',
         name: '仙女棒',
-        actionLabel: '插队前进1位',
-        boostSec: 2,
-        boostMult: wandMultiplier,
+        ...advanceWand,
         iconUrl: 'assets/gifts/wand.png',
       },
       rose: {
         id: 'rose',
         sfx: 'transform',
         name: '紫色仙女棒',
-        boostSec: 2,
-        boostMult: wandMultiplier,
+        ...advanceWand,
         iconUrl: 'assets/gifts/wand-purple.png',
       },
       lollipop: {
         id: 'lollipop',
         sfx: 'transform',
         name: '绿色仙女棒',
-        boostSec: 2,
-        boostMult: wandMultiplier,
+        ...advanceWand,
         iconUrl: 'assets/gifts/wand-green.png',
       },
       firework: {
@@ -166,8 +163,7 @@
         name: '蓝色仙女棒',
         actionLabel: '滑板',
         vehicle: 'skate',
-        boostSec: 2,
-        boostMult: wandMultiplier,
+        ...wandBoost,
         iconUrl: 'assets/gifts/wand-blue.png',
       },
       pinwheel: {
@@ -176,8 +172,7 @@
         name: '黄色仙女棒',
         actionLabel: '自行车',
         vehicle: 'bike',
-        boostSec: 2,
-        boostMult: wandMultiplier,
+        ...wandBoost,
         iconUrl: 'assets/gifts/wand-yellow.png',
       },
       sunglasses: {
@@ -194,17 +189,17 @@
         boostSec: 4,
         boostMult: 1.75,
         boostVehicle: 'skate',
-        boostLabel: '滑板',
+        boostLabel: '滑板冲刺',
         iconUrl: 'assets/gifts/mirror.png',
       },
       love: {
         id: 'love',
         sfx: 'transform',
         name: '爱的爆炸',
-        boostSec: 12,
-        boostMult: 2.2,
+        boostSec: 6,
+        boostMult: 2,
         boostVehicle: 'bike',
-        boostLabel: '自行车',
+        boostLabel: '自行车冲刺',
         iconUrl: 'assets/gifts/love.png',
       },
     },

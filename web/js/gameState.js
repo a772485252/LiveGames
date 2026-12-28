@@ -70,7 +70,7 @@
         }
       } else if (this.phase === 'idle' && gift.actionLabel) {
         participant ??= this._createParticipant(user);
-        if (giftId === 'heart') {
+        if (gift.advance) {
           if (!found) this._joinWithPriority(participant, qIdx);
           const slot = found || this._findRunnerPos(user.id);
           const steps = Math.min(count, Math.max(0, slot.pos));
@@ -117,7 +117,7 @@
             const applied = this.raceRound.addGift(user.id, seconds * count, mult, gift.boostVehicle || null);
             if (applied) {
               boost = seconds * count;
-              effect = gift.boostLabel ? `${gift.boostLabel}×${mult}` : `×${mult}加速`;
+              effect = gift.boostLabel || '加速冲刺';
               if (deferred) effect = '待生效 ' + effect;
             }
           }
@@ -125,11 +125,11 @@
       }
       if (participant && this.phase === 'idle') participant.lastActiveAt = this.idleTime;
       if (effect && (this.phase === 'idle' || this.phase === 'racing')) {
-        this._feedback(participant, boost ? `${effect}+${boost}秒` : effect, giftId);
+        this._feedback(participant, effect, giftId);
         this.eventBus.emit('sfx', { kind: boost ? 'boost' : gift.sfx });
       }
       this.eventBus.emit('gift:notice', { user, giftId, count, effect, boost, phase: this.phase });
-      this._finishInteraction(`${user.nickname} 送出${gift.name}×${count} · ${effect || '感谢支持'}${boost ? '+' + boost + '秒' : ''}`);
+      this._finishInteraction(`${user.nickname} 送出${gift.name}×${count} · ${effect || '感谢支持'}`);
     }
 
     _finishInteraction(logText) {
@@ -401,8 +401,8 @@
         if (joinNotice) return joinNotice;
         const boosts = this.raceRound.addLikes(user.id, count, this.raceElapsed);
         if (boosts > 0) {
-          if (active) this._feedback(active, `点赞加速+${boosts * this.config.race.likeDurationSec}s!`);
-          return `${user.nickname} 连续点赞触发加速 +${boosts * this.config.race.likeDurationSec} 秒`;
+          if (active) this._feedback(active, '点赞加速!');
+          return `${user.nickname} 连续点赞触发加速`;
         }
       }
       return joinNotice;
@@ -690,6 +690,7 @@
           this._feedback(runner, '我在这里!');
           runner.finding = true;
           runner.highlightTimer = 4.5;
+          if (this.phase === 'racing') this.eventBus.emit('runner:find', runner.id);
           this.eventBus.emit('sfx', { kind: 'find' });
           return `${user.nickname} 发「找我」点亮了自己的小动物`;
         }
@@ -719,7 +720,7 @@
         const boosted = this.raceRound.cheer(user.id);
         this._feedback(self, boosted ? '加油加速!' : '继续冲呀!');
         return boosted
-          ? `${user.nickname} 发「加油」触发竞速加速 +${this.config.race.cheerDurationSec} 秒`
+          ? `${user.nickname} 发「加油」触发竞速加速`
           : `${user.nickname} 发「加油」为自己助威（${entry.cheerCooldown > 0 ? '加速冷却中' : '礼物加速中'}）`;
       }
 

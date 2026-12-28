@@ -48,7 +48,12 @@
     });
     applyCamera(camera);
     eventBus.on('gift:notice', ({ giftId, boost, user }) => {
-      if (camera === 'auto' && giftId === 'love' && boost) renderers.auto.focusGift(user.id);
+      if (camera === 'auto' && boost) {
+        renderers.auto.focus(user.id, giftId === 'love' ? 'love' : 'normal', gameState.raceElapsed);
+      }
+    });
+    eventBus.on('runner:find', id => {
+      if (camera === 'auto') renderers.auto.focus(id, 'normal', gameState.raceElapsed);
     });
 
     if (!disableSim) {

@@ -106,7 +106,6 @@
       if (phase === 'idle') document.querySelector('.hud-bottom').prepend(progress);
       else document.querySelector('.status-card').append(progress);
       const racing = phase === 'racing';
-      const race = this.config.race;
       const transition = phase === 'countdown' || phase === 'podium';
       const reservation = phase === 'countdown' ? '发令后参赛' : '下轮跑操候场';
       const gifts = Object.values(this.config.gifts).filter(g => transition || (racing ? g.boostSec : g.actionLabel));
@@ -118,9 +117,8 @@
       this.els.simGiftButtons.innerHTML = gifts
         .map(
           (g, idx) => {
-            const mult = g.boostMult || race.giftMultiplier;
             const desc = racing
-              ? `${g.boostLabel || '加速'}×${mult} ${g.boostSec}秒`
+              ? g.boostLabel || '加速冲刺'
               : transition ? reservation : g.actionLabel;
             return `
           <button class="btn btn-gift${idx === gifts.length - 1 && gifts.length % 2 === 1 ? ' btn-wide' : ''}" data-gift="${g.id}">
@@ -140,27 +138,28 @@
       this.els.giftDockTitle.textContent = racing ? '⚡ 本局加速' : '🎁 本轮礼物';
       const giftRows = racing
         ? [
-            { gift: this.config.gifts.heart, name: '任意棒', effect: `×${this.config.gifts.heart.boostMult}·${this.config.gifts.heart.boostSec}s` },
+            { gift: this.config.gifts.heart, name: '任意棒', effect: '加速冲刺' },
             ...[this.config.gifts.mirror, this.config.gifts.love].map(gift => ({
-              gift, name: gift.name, effect: `${gift.boostLabel}×${gift.boostMult}·${gift.boostSec}s`,
+              gift, name: gift.name, effect: gift.boostLabel,
             })),
           ]
         : [
-            { gift: this.config.gifts.heart, name: '仙女棒', effect: this.config.gifts.heart.actionLabel },
+            { group: gifts.filter(g => g.advance), effect: this.config.gifts.heart.actionLabel },
             { gift: this.config.gifts.firework, name: '蓝棒', effect: '滑板' },
             { gift: this.config.gifts.pinwheel, name: '黄棒', effect: '自行车' },
             { gift: this.config.gifts.sunglasses, name: '药丸', effect: '抢领跑' },
           ];
-      this.els.giftDockList.innerHTML = giftRows.map(({ gift: g, name, effect }) =>
-        `<li class="dock-row"><span class="legend-icon">${icon(g, name)}</span><strong>${effect}</strong></li>`
-      ).join('');
+      this.els.giftDockList.innerHTML = giftRows.map(({ gift, group = [gift], name, effect }) => {
+        const icons = group.map(g => `<span class="legend-icon">${icon(g, name || g.name)}</span>`).join('');
+        return `<li class="dock-row"><span class="dock-row-left">${icons}</span><strong>${effect}</strong></li>`;
+      }).join('');
 
       // 右侧角弹幕说明卡片
       const likesToJoin = this.config.gameplay.likesToJoin;
       const cmdRows = racing
         ? [
-            ['「加油」', `×${race.freeMultiplier}·${race.cheerDurationSec}s`],
-            ['连续点赞', `×${race.freeMultiplier}·${race.likeDurationSec}s`],
+            ['「加油」', '加速'],
+            ['连续点赞', '加速'],
             [`「加入」/${likesToJoin}赞`, '参战'],
             ['「找我」', '定位'],
           ]

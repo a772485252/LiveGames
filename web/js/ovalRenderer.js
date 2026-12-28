@@ -114,6 +114,7 @@
         return {
           x: cx - side * (dx + r * Math.cos(a)),
           y: cy + side * (dy + r * Math.sin(a)),
+          onCurve: true,
           facing: side,
           heading: (side * Math.PI) / 2 - a,
         };
@@ -132,6 +133,7 @@
         return {
           x: cx + side * (dx + r * Math.sin(a)),
           y: cy + side * (dy + r * Math.cos(a)),
+          onCurve: true,
           facing: side,
           heading: (side === 1 ? 0 : Math.PI) - a,
         };
@@ -524,7 +526,7 @@
         const { runner: r, boostKind, boostMult, boostVehicle } = entry;
         const pt = camera?.subject === entry ? camera.point : this._racePoint(entry, race);
         if (camera) {
-          camera.project(pt);
+          camera.project(pt, idx === 0);
           if (camera.cull && camera.cull(pt)) {
             if (r.finding && r.highlightTimer > 0 && (!offscreenFind || r.highlightTimer > offscreenFind.r.highlightTimer)) {
               offscreenFind = { r, rank: idx + 1, pt };
@@ -535,7 +537,7 @@
         items.push({
           r, boostKind, boostMult, boostVehicle, distanceM: entry.distanceM,
           ...pt,
-          plateWidth: r.id === firstId ? null : (camera?.laneWidth ?? this.cfg.trackWidth / this.laneCount) + 4,
+          plateWidth: r.id === firstId ? null : (pt.laneWidth ?? camera?.laneWidth ?? this.cfg.trackWidth / this.laneCount) + 4,
           leader: r.id === firstId,
           highlighted: r.id === firstId || !!boostKind || r.highlightTimer > 0,
         });
