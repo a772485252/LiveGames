@@ -69,6 +69,7 @@
     tick(dtSec, baseSpeedMps) {
       const { trackMeters } = this.config;
       const finishes = [];
+      let leader = null;
       for (const entry of this.entries.values()) {
         if (entry.distanceM >= trackMeters) continue;
         let elapsed = 0;
@@ -81,7 +82,7 @@
           if (nextDistance >= trackMeters) {
             entry.distanceM = trackMeters;
             entry.boosts.length = 0;
-            finishes.push({ r: entry.runner, offset: elapsed + Math.min(toLine, segment) });
+            finishes.push({ entry, offset: elapsed + Math.min(toLine, segment) });
             break;
           }
           entry.distanceM = nextDistance;
@@ -92,9 +93,10 @@
           }
         }
         entry.cheerCooldown = Math.max(0, entry.cheerCooldown - dtSec);
+        if (!leader || entry.distanceM > leader.distanceM) leader = entry;
       }
       finishes.sort((a, b) => a.offset - b.offset);
-      return finishes;
+      return { finishes, leaderId: leader?.runner.id };
     }
   }
 

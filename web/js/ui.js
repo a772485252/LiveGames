@@ -46,17 +46,16 @@
         btnSimLike: document.getElementById('btnSimLike'),
         btnAddBatch: document.getElementById('btnAddBatch'),
         btnFillQueue: document.getElementById('btnFillQueue'),
-        btnFastForward: document.getElementById('btnFastForward'),
         btnReset: document.getElementById('btnReset'),
         btnCamera: document.getElementById('btnCamera'),
         eventLog: document.getElementById('eventLog'),
       };
 
-      this.notices = [];
+      this.activeNotice = null;
       this.rankKey = '';
-      this.eventBus.on('gift:notice', gift => this._queueNotice(gift));
+      this.eventBus.on('gift:notice', gift => this._showNotice(gift));
       this.eventBus.on('sim:reset', () => {
-        this.notices.length = 0;
+        this.activeNotice = null;
         this.rankKey = '';
         clearTimeout(this.noticeTimer);
         this.noticeTimer = null;
@@ -82,37 +81,23 @@
       });
     }
 
-    _queueNotice({ user, giftId, count, phase }) {
-      const now = performance.now();
-      const pending = this.notices.find(n => n.user.id === user.id && n.giftId === giftId
-        && n.phase === phase && now - n.started < 800);
-      if (pending) {
-        pending.count += count;
-      } else {
-        this.notices.push({ user, giftId, count, phase, started: now });
-      }
-      if (!this.noticeTimer) this.noticeTimer = setTimeout(() => this._showNotice(), 800);
-    }
-
-    _showNotice() {
+    _showNotice({ user, giftId, count }) {
       const el = this.els.notice;
-      const next = this.notices[0];
-      if (!next) {
-        el.hidden = true;
-        this.noticeTimer = null;
-        return;
+      const active = this.activeNotice;
+      if (active) {
+        if (active.userId !== user.id || active.giftId !== giftId) return;
+        active.count += count;
+      } else {
+        this.activeNotice = { userId: user.id, giftId, count };
+        el.hidden = false;
+        this.noticeTimer = setTimeout(() => {
+          el.hidden = true;
+          this.activeNotice = null;
+        }, 1800);
       }
-      const delay = next.started + 800 - performance.now();
-      if (delay > 0) {
-        this.noticeTimer = setTimeout(() => this._showNotice(), delay);
-        return;
-      }
-      el.hidden = false;
-      const { user, giftId, count } = this.notices.shift();
       const name = Array.from(user.nickname).slice(0, 7).join('');
       const label = this.config.gifts[giftId].name;
-      el.textContent = `${name} · ${label} ×${count}`;
-      this.noticeTimer = setTimeout(() => this._showNotice(), this.notices.length > 2 ? 1000 : 1800);
+      el.textContent = `${name} · ${label} ×${this.activeNotice.count}`;
     }
 
     _buildGiftPanels(phase) {
@@ -261,7 +246,6 @@
         if (need > 0) this._addBatch(need);
       });
 
-      this.els.btnFastForward.addEventListener('click', () => this.eventBus.emit('sim:fast-forward'));
       this.els.btnReset.addEventListener('click', () => this.eventBus.emit('sim:reset'));
       // 镜头只影响画面，不改玩法状态
       this.els.btnCamera.addEventListener('click', () => this.eventBus.emit('camera:toggle'));

@@ -75,9 +75,9 @@
     },
     // 音频配置：默认使用内置 Web Audio 治愈卡通音效；urls 填入已授权音频路径即可无缝替换
     audio: {
-      enabledByDefault: true,
-      bgmEnabledByDefault: true,
-      voiceEnabledByDefault: true,
+      enabledByDefault: false,
+      bgmEnabledByDefault: false,
+      voiceEnabledByDefault: false,
       voiceIntervalSec: [25, 35],
       giftGuideIntervalSec: [90, 120],
       voices: {
@@ -117,7 +117,6 @@
         encourage: 'assets/audio/voice/encourage.mp3', // 不管第几名，坚持跑下来的你们都很棒！
         next: 'assets/audio/voice/next.mp3', // 新的一轮开始啦，快来操场集合吧！
         thanks: 'assets/audio/voice/thanks.mp3', // 收到啦，谢谢你的礼物！
-        crowd: 'assets/audio/voice/crowd.mp3', // 谢谢大家的礼物，都收到啦！
         combo: 'assets/audio/voice/combo.mp3', // 哇，谢谢你的连续支持！
         winner: 'assets/audio/voice/winner.mp3', // 冠军诞生啦！恭喜恭喜！
         record: 'assets/audio/voice/record.mp3', // 新的最快纪录诞生啦！太棒了！

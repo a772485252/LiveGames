@@ -9,7 +9,6 @@
       this.eventBus = eventBus;
       this._clearState();
 
-      this.eventBus.on('sim:fast-forward', () => this.fastForward(30));
       this.eventBus.on('sim:reset', () => this.reset());
       this.eventBus.on('interaction', (payload) => this.handleInteraction(payload));
     }
@@ -191,14 +190,12 @@
 
     advanceClock() {
       const now = performance.now();
-      const elapsed = (now - this.lastTickMs) / 1000;
+      let dtSec = (now - this.lastTickMs) / 1000;
       this.lastTickMs = now;
-      if (elapsed > 0) this.tick(elapsed);
-    }
+      if (dtSec <= 0) return;
 
-    tick(dtSec) {
       if (this.phase !== 'idle') {
-        // 快进时限制单步跨度，首位越线后仍能精确截到结算时刻。
+        // 后台恢复时限制单步跨度，避免越过首位冲线后的结算时刻。
         const step = this.config.race.finishGraceSec;
         while (this.phase === 'racing' && step > 0 && dtSec > step) {
           this._tickRacePhase(step);
@@ -257,25 +254,7 @@
     }
 
     _finishRace() {
-      const finishedIds = new Set(this.raceFinishOrder.map(item => item.id));
-      const pending = [];
-      if (this.raceRound) {
-        for (const entry of this.raceRound.entries.values()) {
-          const r = entry.runner;
-          if (finishedIds.has(r.id)) continue;
-          pending.push({
-            id: r.id,
-            nickname: r.nickname,
-            avatarIndex: r.avatarIndex,
-            outfitIndex: r.outfitIndex,
-            distanceM: entry.distanceM,
-            finished: false,
-            timeSec: null,
-          });
-        }
-      }
-      pending.sort((a, b) => b.distanceM - a.distanceM);
-      this.raceFinishOrder = this.raceFinishOrder.concat(pending);
+      this.raceFinishOrder = this._buildRaceRankings();
       const winner = this.raceFinishOrder[0];
       this.championId = winner?.id ?? null;
       this.isNewRecord = false;
@@ -318,43 +297,28 @@
       }
 
       if (this.phase === 'racing') {
-        const { trackMeters, baseSpeedMps, finishGraceSec } = this.config.race;
+        const { baseSpeedMps, finishGraceSec } = this.config.race;
         const alreadyFinishing = this.raceGraceTimer !== null;
         if (alreadyFinishing) dtSec = Math.min(dtSec, this.raceGraceTimer);
         const startSec = this.raceElapsed;
-        const finishes = this.raceRound.tick(dtSec, baseSpeedMps);
+        const { finishes, leaderId } = this.raceRound.tick(dtSec, baseSpeedMps);
         this.raceElapsed += dtSec;
         if (this.leadChangeTimer > 0) this.leadChangeTimer = Math.max(0, this.leadChangeTimer - dtSec);
 
         // 实时检测第一名易主，供顶部排名条高亮反馈（起跑前 1.5 秒内忽略并列抖动）。
-        let topId = null;
-        let topDist = -1;
-        for (const entry of this.raceRound.entries.values()) {
-          if (entry.distanceM > topDist) {
-            topDist = entry.distanceM;
-            topId = entry.runner.id;
-          }
-        }
-        if (topId !== null && topId !== this.raceLeaderId) {
-          if (this.raceLeaderId !== null && this.raceElapsed > 1.5 && this.raceFinishOrder.length === 0) {
+        const topId = this.raceFinishOrder[0]?.id ?? finishes[0]?.entry.runner.id ?? leaderId;
+        if (topId !== this.raceLeaderId) {
+          if (this.raceLeaderId !== null && this.raceElapsed > 1.5) {
             this.leadChangeTimer = 1.8;
           }
           this.raceLeaderId = topId;
         }
 
-        for (const { r, offset } of finishes) {
+        for (const { entry, offset } of finishes) {
+          const r = entry.runner;
           const timeSec = startSec + offset;
-          const rank = this.raceFinishOrder.length + 1;
-          this.raceFinishOrder.push({
-            id: r.id,
-            nickname: r.nickname,
-            avatarIndex: r.avatarIndex,
-            outfitIndex: r.outfitIndex,
-            distanceM: trackMeters,
-            finished: true,
-            timeSec,
-          });
-          if (rank === 1) {
+          this.raceFinishOrder.push(this._rankRow(entry, timeSec));
+          if (this.raceFinishOrder.length === 1) {
             this.raceGraceTimer = Math.max(0, offset + finishGraceSec - dtSec);
             this._feedback(r, '第1名冲线!');
             this.eventBus.emit('sfx', { kind: 'finish' });
@@ -444,32 +408,36 @@
       return joinNotice;
     }
 
+    _rankRow(entry, timeSec = null) {
+      const r = entry.runner;
+      const row = entry.rankRow ??= {
+        runner: r,
+        id: r.id,
+        nickname: r.nickname,
+        avatarIndex: r.avatarIndex,
+        outfitIndex: r.outfitIndex,
+        startRow: entry.startRow,
+      };
+      const boost = entry.boosts[0];
+      row.distanceM = entry.distanceM;
+      row.finished = timeSec !== null;
+      row.timeSec = timeSec;
+      row.boostKind = boost?.kind ?? null;
+      row.boostMult = boost?.mult ?? 1;
+      row.boostVehicle = boost?.vehicle ?? null;
+      return row;
+    }
+
     _buildRaceRankings() {
       if (this.phase === 'podium') return this.raceFinishOrder;
       if (this.phase !== 'racing' || !this.raceRound) return [];
-      const finishedMap = new Map(this.raceFinishOrder.map((item, idx) => [item.id, { item, order: idx }]));
-      const list = [];
+      // 已冲线者沿用冲线顺序。未冲线者的排名数据在本局内复用。
+      const pending = [];
       for (const entry of this.raceRound.entries.values()) {
-        const r = entry.runner;
-        const fin = finishedMap.get(r.id);
-        const boost = fin ? null : entry.boosts[0];
-        list.push({
-          runner: r,
-          id: r.id,
-          nickname: r.nickname,
-          avatarIndex: r.avatarIndex,
-          startRow: entry.startRow,
-          distanceM: fin ? this.config.race.trackMeters : entry.distanceM,
-          finished: Boolean(fin),
-          finishOrder: fin ? fin.order : Infinity,
-          timeSec: fin ? fin.item.timeSec : null,
-          boostKind: boost?.kind ?? null,
-          boostMult: boost?.mult ?? 1,
-          boostVehicle: boost?.vehicle ?? null,
-        });
+        if (entry.distanceM < this.config.race.trackMeters) pending.push(this._rankRow(entry));
       }
-      list.sort((a, b) => (a.finishOrder - b.finishOrder) || (b.distanceM - a.distanceM));
-      return list;
+      pending.sort((a, b) => b.distanceM - a.distanceM);
+      return this.raceFinishOrder.length ? this.raceFinishOrder.concat(pending) : pending;
     }
 
     _promoteNextLeader() {
@@ -505,12 +473,6 @@
         this._feedback(next, '补位上场！');
         this._notifyChange(`${oldest.nickname} 暂离，${next.nickname} 补位上场`);
       }
-    }
-
-    fastForward(sec) {
-      this.advanceClock();
-      const delta = Math.max(1, Number(sec) || 30);
-      this.tick(delta);
     }
 
     _clearState() {

@@ -3,7 +3,7 @@
 
   const LiveApp = (global.LiveApp = global.LiveApp || {});
 
-  // 按剩余米数从近到远匹配，快进时只关注当前区段。
+  // 按剩余米数从近到远匹配当前区段。
   const raceCalls = [
     { left: 30, name: 'close' },
     { left: 100, name: 'sprint' },
@@ -33,16 +33,11 @@
       this.idleGiftIndex = 0;
       this.raceGiftIndex = 0;
       this.raceNumber = 0;
-      this.eventBus.on('gift:notice', ({ user, count }) => {
-        if (!this.voiceEnabled || document.hidden || this.ctx?.state !== 'running') return;
-        const now = performance.now();
-        const gift = this.voiceGift;
-        if (!gift || now > gift.expires) {
-          this.voiceGift = { id: user.id, count, due: now + 2000, expires: now + 8000 };
-        } else {
-          gift.count += count;
-          if (gift.id !== user.id) gift.crowd = true;
-        }
+      this.eventBus.on('gift:notice', ({ count, phase }) => {
+        if (this.speaking || !this.voiceEnabled || document.hidden || this.ctx?.state !== 'running') return;
+        if (phase === 'countdown' || (phase === 'racing' && this.raceCue?.left <= 100)) return;
+        this._say(count > 1 ? 'combo' : 'thanks', 1);
+        if (phase === 'podium') this.nextGuide = Infinity;
       });
       this.eventBus.on('sim:reset', () => {
         this.stopVoice();
@@ -120,7 +115,6 @@
 
     stopVoice() {
       this.voice.pause();
-      this.voiceGift = null;
       this._endVoice();
     }
 
@@ -138,7 +132,7 @@
     _enterVoicePhase(race, now) {
       const previous = this.voicePhase;
       this.voicePhase = race.phase;
-      if (this.speaking) {
+      if (this.speaking && (previous || race.phase !== 'idle')) {
         this.voice.pause();
         this._endVoice();
       }
@@ -176,7 +170,7 @@
         if (cue && cue !== this.raceCue) {
           this.raceCue = cue;
           const optional = cue.name === 'hold';
-          // 快进或后台恢复时，跳过已经跑远的整百米提示。
+          // 后台恢复时，跳过已经跑远的整百米提示。
           if (cue.left - left < 12 && (!optional || (!this.speaking && now >= this.voiceGapUntil))) {
             this._say(cue.name, optional ? 2 : 0);
             this.nextGuide = Math.max(this.nextGuide, now + 7000);
@@ -186,20 +180,8 @@
       }
 
       if (this.speaking || now < this.voiceGapUntil) return;
-      // 留足合并时间，期间不抢先开始日常引导。颁奖最多追加一句。
-      if (phase === 'podium' && (this.nextGuide === Infinity || race.phaseTimer < 3.5)) return;
-      const gift = this.voiceGift;
-      if (gift) {
-        if (now < gift.due) return;
-        this.voiceGift = null;
-        if (now <= gift.expires) {
-          this._say(gift.crowd ? 'crowd' : gift.count > 1 ? 'combo' : 'thanks', 1);
-          if (phase === 'podium') this.nextGuide = Infinity;
-          return;
-        }
-      }
       if (phase === 'podium') {
-        if (now >= this.nextGuide) {
+        if (race.phaseTimer >= 3.5 && now >= this.nextGuide) {
           this._say(race.rankings.length > 1 ? 'applause' : 'encourage', 2);
           this.nextGuide = Infinity;
         }
